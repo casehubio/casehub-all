@@ -102,8 +102,5 @@ levels:
       - [chat-app, clinical, openclaw]
 
   - id: L7
-    maven_extra:
-      fsitrading: "-pl !app"
     stacks:
       - [scaffold]
-      - [fsitrading]
