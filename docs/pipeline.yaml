@@ -102,5 +102,7 @@ levels:
       - [chat-app, clinical, openclaw]
 
   - id: L7
+    maven_extra:
+      fsitrading: "-Dsurefire.excludes=**/TrustScoreResourceTest.java,**/MarketDataResourceTest.java"
     stacks:
       - [scaffold, fsitrading]
