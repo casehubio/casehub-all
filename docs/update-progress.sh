@@ -50,6 +50,19 @@ update_progress() {
   rm -f "$tmpfile"
 }
 
+update_progress_init() {
+  local tmpfile
+  tmpfile=$(mktemp)
+  echo "$1" > "$tmpfile"
+  curl -sf -X PUT "$WORKER_URL/progress" \
+    -H "Authorization: Bearer $WORKER_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
+    -H "X-Init: true" \
+    -d @"$tmpfile" > /dev/null
+  rm -f "$tmpfile"
+}
+
 update_phase_file() {
   local safe_name="$1"
   local content="$2"
@@ -314,7 +327,9 @@ if cur:
 
 json.dump(data, open('$TMPDIR/result.json', 'w'))
 " 2>/dev/null
-    update_progress "$(cat "$TMPDIR/result.json")"
+    # Force ownership on finalize — the build is done (current=null),
+    # so stale run_id ownership must not block archival to history.
+    update_progress_init "$(cat "$TMPDIR/result.json")"
 
     # Phase files are keyed by ${RUN_ID}-${phase_name} so they don't
     # collide across builds. No need to delete — they self-expire via
