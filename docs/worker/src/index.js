@@ -16,28 +16,10 @@ export default {
         if (cached) return cached;
 
         const value = await env.KV.get('progress');
-        const data = value ? JSON.parse(value) : {};
+        const data = value || '{}';
 
-        if (data.current?.run_id) {
-          const runId = data.current.run_id;
-          const phases = (data.current.phases || []).filter(p => p.status !== 'success');
-          await Promise.all(phases.map(async p => {
-            const phaseKey = `phase-${runId}-${p.name.toLowerCase().replace(/[ :+/()]/g, '-')}`;
-            try {
-              const pd = await env.KV.get(phaseKey);
-              if (pd) {
-                const phase = JSON.parse(pd);
-                if (phase.name) {
-                  const match = data.current.phases.find(pp => pp.name.toLowerCase() === phase.name.toLowerCase());
-                  if (match) Object.assign(match, { ...phase, name: match.name });
-                }
-              }
-            } catch (e) {}
-          }));
-        }
-
-        const response = new Response(JSON.stringify(data), {
-          headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=15' }
+        const response = new Response(data, {
+          headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
         });
         await cache.put(cacheKey, response.clone());
         return response;
@@ -78,28 +60,41 @@ export default {
         }
       }
 
-      // Phase files get a 24h TTL — per-build ephemeral data that self-expires.
-      const kvOptions = key.startsWith('phase-') ? { expirationTtl: 86400 } : {};
-
-      // Emit events on state transitions
+      // Write-time merge: phase updates merge into progress immediately.
       if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
-          if (phase.name && phase.status) {
-            const eventType = phase.status === 'success' ? 'phase.success'
-              : phase.status === 'failure' ? 'phase.failure'
-              : phase.status === 'in_progress' ? 'phase.started' : null;
-            if (eventType) {
-              await emitEvent(env, eventType, {
-                phase: phase.name, run_id: parseInt(runId),
-                duration_s: phase.duration_s, tests_run: phase.tests_run,
-                tests_failed: phase.tests_failed
-              });
+          if (phase.name) {
+            const raw = await env.KV.get('progress');
+            if (raw) {
+              const data = JSON.parse(raw);
+              if (data.current?.phases) {
+                const match = data.current.phases.find(
+                  pp => pp.name.toLowerCase() === phase.name.toLowerCase()
+                );
+                if (match) {
+                  Object.assign(match, { ...phase, name: match.name });
+                  await env.KV.put('progress', JSON.stringify(data));
+                }
+              }
+            }
+            if (phase.status) {
+              const eventType = phase.status === 'success' ? 'phase.success'
+                : phase.status === 'failure' ? 'phase.failure'
+                : phase.status === 'in_progress' ? 'phase.started' : null;
+              if (eventType) {
+                await emitEvent(env, eventType, {
+                  phase: phase.name, run_id: parseInt(runId),
+                  duration_s: phase.duration_s, tests_run: phase.tests_run,
+                  tests_failed: phase.tests_failed
+                });
+              }
             }
           }
-        } catch (e) { /* non-JSON phase file — skip event */ }
-      }
-      if (key === 'progress') {
+        } catch (e) {}
+        await env.KV.put(key, body, { expirationTtl: 86400 });
+      } else if (key === 'progress') {
+        await env.KV.put(key, body);
         try {
           const progress = JSON.parse(body);
           if (isInit && progress?.current?.run_id) {
@@ -118,10 +113,10 @@ export default {
               test_mode: latest.test_mode
             });
           }
-        } catch (e) { /* skip */ }
+        } catch (e) {}
+      } else {
+        await env.KV.put(key, body);
       }
-
-      await env.KV.put(key, body, kvOptions);
 
       if (key === 'progress' || key.startsWith('phase-')) {
         const cache = caches.default;
@@ -208,6 +203,6 @@ function corsHeaders() {
   return {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'Content-Type, Authorization, X-Run-Id, X-Init, X-GitHub-Token',
+    'access-control-allow-headers': 'Content-Type, Authorization, X-Run-Id, X-Init, X-GitHub-Token, If-None-Match',
   };
 }
