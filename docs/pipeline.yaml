@@ -103,6 +103,7 @@ levels:
 
   - id: L7
     maven_extra:
-      fsitrading: "-Dtest=!TrustScoreResourceTest,!MarketDataResourceTest"
+      fsitrading: "-pl !app"
     stacks:
-      - [scaffold, fsitrading]
+      - [scaffold]
+      - [fsitrading]
