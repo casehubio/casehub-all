@@ -47,6 +47,7 @@ levels:
     timeout: 35
     maven_extra:
       qhorus: "-pl api -am"
+      connectors: "-pl !integration-tests,!mcp-server-connectors"
     names:
       qhorus: qhorus-api
     stacks:
