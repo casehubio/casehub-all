@@ -459,6 +459,7 @@ function renderHistory(hist){
   window._orderedHistory=[...hist.slice(0,30)];
   if(firstGreenIdx>0){const green=window._orderedHistory.splice(firstGreenIdx,1)[0];window._orderedHistory.unshift(green);}
   el.innerHTML=window._orderedHistory.map((h,i)=>{
+    if(!h)return'';
     const sh=h.self_healing||{},hc=(sh.corrupt_jars_deleted||0)+(sh.corrupt_jandex_deleted||0)+(sh.retries||0);
     const isLastGreen=firstGreenIdx>=0&&h.run_id===hist[firstGreenIdx].run_id;
     return`<div class="history-item${isLastGreen?' last-green':''}">`+
