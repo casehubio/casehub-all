@@ -213,7 +213,7 @@ a:hover { text-decoration: underline; }
 
 <script>
 const WORKER_URL='https://casehub-ci-dashboard.casehub.workers.dev';
-const POLL_MS=10000;
+const POLL_MS=30000;
 function fmt(s){if(!s&&s!==0)return'—';if(s<60)return s+'s';const m=Math.floor(s/60),r=s%60;if(m<60)return r>0?m+'m'+r+'s':m+'m';return Math.floor(m/60)+'h'+(m%60)+'m';}
 function ago(t){return t?fmt(Math.floor((Date.now()-new Date(t).getTime())/1000)):'';}
 function fmtLoc(n){if(!n)return'';if(n>=1000000)return(n/1000000).toFixed(1)+'M';if(n>=1000)return(n/1000).toFixed(1)+'k';return n+'';}
