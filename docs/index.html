@@ -457,7 +457,8 @@ function renderHistory(hist){
   const firstGreenIdx=hist.findIndex(h=>h.conclusion==='success');
   // Pin the latest green build at the top
   window._orderedHistory=[...hist.slice(0,30)];
-  if(firstGreenIdx>0){const green=window._orderedHistory.splice(firstGreenIdx,1)[0];window._orderedHistory.unshift(green);}
+  if(firstGreenIdx>0&&firstGreenIdx<30){const green=window._orderedHistory.splice(firstGreenIdx,1)[0];window._orderedHistory.unshift(green);}
+  else if(firstGreenIdx>=30){const green=hist[firstGreenIdx];if(green)window._orderedHistory.unshift(green);}
   el.innerHTML=window._orderedHistory.map((h,i)=>{
     if(!h)return'';
     const sh=h.self_healing||{},hc=(sh.corrupt_jars_deleted||0)+(sh.corrupt_jandex_deleted||0)+(sh.retries||0);
