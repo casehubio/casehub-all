@@ -103,6 +103,6 @@ levels:
 
   - id: L7
     maven_extra:
-      fsitrading: "-Dsurefire.excludes=**/TrustScoreResourceTest.java,**/MarketDataResourceTest.java"
+      fsitrading: "-Dtest=!TrustScoreResourceTest,!MarketDataResourceTest"
     stacks:
       - [scaffold, fsitrading]
