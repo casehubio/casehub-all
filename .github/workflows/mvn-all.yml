@@ -157,8 +157,11 @@ jobs:
             fi
           done
           wait
-          echo "Resolving dynamic plugin deps (spotless, etc.)..."
+          echo "Resolving dynamic plugin deps (spotless, surefire provider)..."
           mvn com.diffplug.spotless:spotless-maven-plugin:3.4.0:apply -f engine/pom.xml --batch-mode -ntp -q 2>/dev/null || true
+          mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+          mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+          mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
           ELAPSED=$(( $(date +%s) - START ))
           CACHE_SIZE_AFTER=$(du -s ~/.m2/repository 2>/dev/null | cut -f1 || echo 0)
           DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
