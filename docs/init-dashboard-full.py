@@ -223,7 +223,7 @@ def main():
             'test_mode': args.test_mode,
             'phases': phase_objects,
         },
-        'history': history[:200],
+        'history': history[:30],
         '_archives': old.get('_archives', []),
     }
 

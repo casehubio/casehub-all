@@ -47,16 +47,15 @@ export default {
       if (runId && !isInit) {
         const progress = await env.KV.get('progress');
         if (progress) {
-          try {
-            const p = JSON.parse(progress);
-            const ownerRunId = p?.current?.run_id;
-            if (ownerRunId && parseInt(runId) !== ownerRunId) {
-              return new Response(
-                JSON.stringify({ error: 'stale_run', owner: ownerRunId, rejected: parseInt(runId) }),
-                { status: 409, headers: { ...corsHeaders(), 'content-type': 'application/json' } }
-              );
-            }
-          } catch (e) { /* parse error — allow write */ }
+          // Extract run_id without JSON.parse (progress can be 2MB+)
+          const m = progress.match(/"current"\s*:\s*\{[^}]*"run_id"\s*:\s*(\d+)/);
+          const ownerRunId = m ? parseInt(m[1]) : null;
+          if (ownerRunId && parseInt(runId) !== ownerRunId) {
+            return new Response(
+              JSON.stringify({ error: 'stale_run', owner: ownerRunId, rejected: parseInt(runId) }),
+              { status: 409, headers: { ...corsHeaders(), 'content-type': 'application/json' } }
+            );
+          }
         }
       }
 
@@ -95,25 +94,23 @@ export default {
         await env.KV.put(key, body, { expirationTtl: 86400 });
       } else if (key === 'progress') {
         await env.KV.put(key, body);
-        try {
-          const progress = JSON.parse(body);
-          if (isInit && progress?.current?.run_id) {
-            await emitEvent(env, 'build.started', {
-              run_id: progress.current.run_id, commit: progress.current.commit,
-              resume_from: progress.current.resume_from, test_mode: progress.current.test_mode
-            });
-          }
-          const latest = progress?.history?.[0];
-          if (latest?.conclusion && latest?.run_id) {
-            const eventType = latest.conclusion === 'success' ? 'build.success'
-              : latest.conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure';
-            await emitEvent(env, eventType, {
-              run_id: latest.run_id, conclusion: latest.conclusion,
-              duration_s: latest.duration_s, total_tests: latest.total_tests,
-              test_mode: latest.test_mode
-            });
-          }
-        } catch (e) {}
+        // Event metadata via headers — avoids JSON.parse on multi-MB body
+        // which exceeds Cloudflare free tier 10ms CPU limit
+        const conclusion = request.headers.get('X-Conclusion');
+        if (isInit && runId) {
+          await emitEvent(env, 'build.started', {
+            run_id: parseInt(runId),
+            commit: request.headers.get('X-Commit') || '',
+            resume_from: request.headers.get('X-Resume-From') || '',
+            test_mode: request.headers.get('X-Test-Mode') || ''
+          });
+        } else if (conclusion) {
+          const eventType = conclusion === 'success' ? 'build.success'
+            : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure';
+          await emitEvent(env, eventType, {
+            run_id: parseInt(runId), conclusion
+          });
+        }
       } else {
         await env.KV.put(key, body);
       }
@@ -203,6 +200,6 @@ function corsHeaders() {
   return {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'Content-Type, Authorization, X-Run-Id, X-Init, X-GitHub-Token, If-None-Match',
+    'access-control-allow-headers': 'Content-Type, Authorization, X-Run-Id, X-Init, X-Conclusion, X-Commit, X-Resume-From, X-Test-Mode, X-GitHub-Token, If-None-Match',
   };
 }
