@@ -103,4 +103,4 @@ levels:
 
   - id: L7
     stacks:
-      - [scaffold]
+      - [scaffold, fsitrading]
