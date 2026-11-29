@@ -143,7 +143,9 @@ runs:
     - name: Snapshot before build
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
-      run: find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' \) > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+      run: |
+        touch /tmp/m2-build-marker
+        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' \) > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
 
     - name: Build
       shell: bash
@@ -191,15 +193,14 @@ runs:
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
       run: |
-        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' \) > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
         mkdir -p /tmp/m2-upload
-        comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
+        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' \) -newer /tmp/m2-build-marker 2>/dev/null | while read f; do
           rel="${f#$HOME/.m2/repository/io/casehub/}"
           mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
           cp "$f" "/tmp/m2-upload/$rel"
         done
         NEW=$(find /tmp/m2-upload -type f | wc -l)
-        echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
+        echo "::notice::Uploading $NEW artifacts built this level"
 
     - name: Compute artifact name
       id: artifact-name
