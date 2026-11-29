@@ -19,7 +19,7 @@ fi
 
 TEST_MODE="${1:-skip}"
 QUARKUS_BUILD="${2:-false}"
-ENFORCER="${3:-false}"
+SKIP_ENFORCER="${3:-false}"
 MAVEN_ARGS="${4:-}"
 
 # -nsu: reactor builds all SNAPSHOTs from source — never check remote repos
@@ -36,7 +36,7 @@ if [ "$QUARKUS_BUILD" != "true" ]; then
   FLAGS="$FLAGS -Dquarkus.build.skip=true"
 fi
 
-if [ "$ENFORCER" != "true" ]; then
+if [ "$SKIP_ENFORCER" = "true" ]; then
   FLAGS="$FLAGS -Denforcer.skip=true"
 fi
 
