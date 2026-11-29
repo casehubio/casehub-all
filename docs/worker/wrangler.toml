@@ -2,6 +2,10 @@ name = "casehub-ci-dashboard"
 main = "src/index.js"
 compatibility_date = "2026-10-30"
 
+[vars]
+GITHUB_REPO = "casehubio/casehub-all"
+WORKFLOW_NAME = "mvn-all.yml"
+
 [[kv_namespaces]]
 binding = "KV"
 id = "ba83c3cf658549d59563a6afde08eedf"

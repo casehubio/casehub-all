@@ -61,8 +61,7 @@ export default {
 
       // Write-time merge: phase updates merge into progress immediately.
       // Single KV write per phase — no backup files, no event emission.
-      // Budget: ~74 writes/build (72 phases + init + finalize) × 10 builds = 740/day.
-      // Free tier: 1,000 writes/day.
+      // Budget: ~74 writes/build × 10 builds = 740/day (free tier: 1,000).
       if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
@@ -107,11 +106,12 @@ export default {
 
       const action = key.slice(7);
       const body = await request.json();
-      const repo = 'casehubio/casehub-all';
+      const repo = body.repo || env.GITHUB_REPO;
 
       let ghUrl, ghMethod, ghBody;
       if (action === 'dispatch') {
-        ghUrl = `https://api.github.com/repos/${repo}/actions/workflows/mvn-all.yml/dispatches`;
+        const workflow = body.workflow || env.WORKFLOW_NAME || 'reactor.yml';
+        ghUrl = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
         ghMethod = 'POST';
         ghBody = JSON.stringify({ ref: 'main', inputs: body });
       } else if (action === 'cancel') {
@@ -124,7 +124,7 @@ export default {
 
       const ghResp = await fetch(ghUrl, {
         method: ghMethod,
-        headers: { 'Authorization': `Bearer ${ghToken}`, 'Accept': 'application/vnd.github+json', 'User-Agent': 'casehub-ci-dashboard', 'X-GitHub-Api-Version': '2022-11-28' },
+        headers: { 'Authorization': `Bearer ${ghToken}`, 'Accept': 'application/vnd.github+json', 'User-Agent': 'overunity-ci', 'X-GitHub-Api-Version': '2022-11-28' },
         body: ghBody
       });
       return new Response(await ghResp.text(), { status: ghResp.status, headers: { ...corsHeaders(), 'content-type': 'application/json' } });
