@@ -366,6 +366,9 @@ jobs:
           mvn install -N -f parent/pom.xml --batch-mode -q
           mvn install -N -f platform/pom.xml --batch-mode -q
 
+      - name: Clear cached resolution failures
+        run: find ~/.m2/repository -name '*.lastUpdated' -type f -delete 2>/dev/null || true
+
       - name: "Platform: build"
         run: |
           SKIP_VERIFY=true bash docs/run-with-progress.sh --parallel "platform" mvn install -T 1C -f platform/pom.xml -pl '!memory-simulation-core' $MVN_COMMON $MAVEN_ARGS
