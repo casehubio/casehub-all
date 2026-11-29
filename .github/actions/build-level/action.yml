@@ -102,8 +102,13 @@ runs:
         mvn install -N -f parent/pom.xml --batch-mode -q
         mvn install -N -f platform/pom.xml --batch-mode -q
 
-    - name: Restore casehub snapshot cache
-      if: github.event.inputs.test_mode != 'dry'
+    - name: Purge stale casehub SNAPSHOTs
+      if: github.event.inputs.test_mode != 'dry' && github.event.inputs.resume_from == ''
+      shell: bash
+      run: rm -rf ~/.m2/repository/io/casehub 2>/dev/null || true
+
+    - name: Restore casehub snapshot cache (resume only)
+      if: github.event.inputs.test_mode != 'dry' && github.event.inputs.resume_from != ''
       uses: actions/cache/restore@v4
       with:
         path: ~/.m2/repository/io/casehub
