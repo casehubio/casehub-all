@@ -148,9 +148,7 @@ runs:
     - name: Snapshot before build
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
-      run: |
-        touch /tmp/m2-build-marker
-        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' \) > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+      run: touch /tmp/m2-build-marker
 
     - name: Build
       shell: bash
@@ -198,14 +196,7 @@ runs:
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
       run: |
-        mkdir -p /tmp/m2-upload
-        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' \) -newer /tmp/m2-build-marker 2>/dev/null | while read f; do
-          rel="${f#$HOME/.m2/repository/io/casehub/}"
-          mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
-          cp "$f" "/tmp/m2-upload/$rel"
-        done
-        NEW=$(find /tmp/m2-upload -type f | wc -l)
-        echo "::notice::Uploading $NEW artifacts built this level"
+        echo "::notice::Uploading all casehub artifacts from this level"
 
     - name: Compute artifact name
       id: artifact-name
@@ -219,7 +210,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.artifact-name.outputs.safe-name }}
-        path: /tmp/m2-upload
+        path: ~/.m2/repository/io/casehub
         retention-days: 1
         compression-level: 1
         if-no-files-found: warn
