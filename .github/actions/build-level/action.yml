@@ -201,11 +201,18 @@ runs:
         NEW=$(find /tmp/m2-upload -type f | wc -l)
         echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
 
+    - name: Compute artifact name
+      id: artifact-name
+      shell: bash
+      run: |
+        SAFE_NAME=$(echo "${{ inputs.name }}" | tr ', ' '--')
+        echo "safe-name=m2-${{ inputs.level }}-${SAFE_NAME}" >> "$GITHUB_OUTPUT"
+
     - name: Upload artifacts
       if: github.event.inputs.test_mode != 'dry'
       uses: actions/upload-artifact@v4
       with:
-        name: "m2-${{ inputs.level }}-${{ inputs.name }}"
+        name: ${{ steps.artifact-name.outputs.safe-name }}
         path: /tmp/m2-upload
         retention-days: 1
         compression-level: 1
