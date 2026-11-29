@@ -208,8 +208,8 @@ runs:
             done
           done
         done
-        find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -delete 2>/dev/null || true
-        find /tmp/m2-upload -name 'maven-metadata-local.xml' -delete 2>/dev/null || true
+        find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
+        find /tmp/m2-upload -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true
         NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
         echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 
