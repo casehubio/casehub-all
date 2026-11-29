@@ -186,6 +186,9 @@ jobs:
           else
             echo "✓ No version divergence"
           fi
+      - name: Strip casehub SNAPSHOTs from dependency cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        run: rm -rf ~/.m2/repository/io/casehub 2>/dev/null || true
       - name: Save dependency cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
