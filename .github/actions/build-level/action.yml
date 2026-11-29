@@ -208,20 +208,8 @@ runs:
             done
           done
         done
-        python3 -I -c "
-import os, glob
-upload = '/tmp/m2-upload'
-removed = 0
-for root, dirs, files in os.walk(upload):
-    for f in files:
-        if '-SNAPSHOT' in root and f.endswith('.jar') and '-20' in f:
-            os.remove(os.path.join(root, f))
-            removed += 1
-        if f == 'maven-metadata-local.xml':
-            os.remove(os.path.join(root, f))
-            removed += 1
-if removed: print(f'::notice::Cleaned {removed} stale timestamped SNAPSHOT files')
-"
+        find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -delete 2>/dev/null || true
+        find /tmp/m2-upload -name 'maven-metadata-local.xml' -delete 2>/dev/null || true
         NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
         echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 
