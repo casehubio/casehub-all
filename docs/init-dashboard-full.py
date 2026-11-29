@@ -152,15 +152,17 @@ def main():
             entry['duration_s'] = dur
         history.insert(0, entry)
 
-    # Retroactive fix: correct conclusion for historical entries that were
-    # archived as success/failure but actually had pending phases (cancelled)
+    # Retroactive fix: entries with no conclusion that have pending phases
+    # were interrupted (cancelled). Only override entries WITHOUT a conclusion —
+    # the finalize step sets the authoritative conclusion from workflow status.
+    # Test slices (e.g. work-tests-a) stay "pending" on compile-only builds;
+    # overriding the finalize's "success" with "cancelled" is wrong.
     for h in history:
-        if h.get('conclusion') in ('success', 'failure'):
+        if not h.get('conclusion'):
             phases = h.get('phases', [])
-            has_failure = any(p.get('status') == 'failure' for p in phases)
             has_pending = any(p.get('status') in ('pending', 'in_progress')
                              and not p.get('cached') for p in phases)
-            if has_pending and not has_failure:
+            if has_pending:
                 h['conclusion'] = 'cancelled'
 
     pipeline = load_pipeline(args.pipeline)
