@@ -707,7 +707,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Auto-retry on transient failure
-        if: steps.result.outputs.build_ok != 'true' && inputs.retry_count < 2
+        if: false && steps.result.outputs.build_ok != 'true' && inputs.retry_count < 2
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           JOB_RESULTS: >-
