@@ -102,6 +102,13 @@ runs:
         mvn install -N -f parent/pom.xml --batch-mode -q
         mvn install -N -f platform/pom.xml --batch-mode -q
 
+    - name: Restore casehub snapshot cache
+      if: github.event.inputs.test_mode != 'dry'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.m2/repository/io/casehub
+        key: m2-casehub-${{ runner.os }}-latest
+
     - name: Download build artifacts
       if: github.event.inputs.test_mode != 'dry'
       uses: actions/download-artifact@v4
@@ -110,13 +117,6 @@ runs:
         pattern: "m2-*"
         path: ~/.m2/repository/io/casehub
         merge-multiple: true
-
-    - name: Restore casehub snapshot cache
-      if: github.event.inputs.test_mode != 'dry'
-      uses: actions/cache/restore@v4
-      with:
-        path: ~/.m2/repository/io/casehub
-        key: m2-casehub-${{ runner.os }}-latest
 
     - name: Validate JARs
       if: github.event.inputs.test_mode != 'dry'
