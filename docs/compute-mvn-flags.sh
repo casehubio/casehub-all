@@ -22,7 +22,9 @@ QUARKUS_BUILD="${2:-false}"
 ENFORCER="${3:-false}"
 MAVEN_ARGS="${4:-}"
 
-FLAGS="--batch-mode -ntp -Dquarkus.http.test-port=0"
+# -nsu: reactor builds all SNAPSHOTs from source — never check remote repos
+# for SNAPSHOT metadata (avoids 401/429 from GitHub Packages / Maven Central)
+FLAGS="--batch-mode -ntp -nsu -Dquarkus.http.test-port=0"
 
 if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
   FLAGS="$FLAGS -DskipTests"
