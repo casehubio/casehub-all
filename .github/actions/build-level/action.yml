@@ -200,20 +200,28 @@ runs:
         REPOS="${{ inputs.repos }}"
         M2=~/.m2/repository/io/casehub
         for repo in $REPOS; do
-          pattern="casehub-${repo}"
-          if [ "$repo" = "pages" ]; then pattern="casehub-pages"; fi
-          if [ "$repo" = "worker" ]; then pattern="casehub-worker"; fi
-          for dir in "$M2"/${pattern}*/; do
-            [ -d "$dir" ] || continue
-            rel="${dir#$M2/}"
-            cp -r "$dir" "/tmp/m2-upload/$rel"
-          done
-          for dir in "$M2"/${repo}*/; do
-            [ -d "$dir" ] || continue
-            rel="${dir#$M2/}"
-            cp -r "$dir" "/tmp/m2-upload/$rel"
+          for prefix in "casehub-${repo}" "${repo}"; do
+            for dir in "$M2"/${prefix}*/; do
+              [ -d "$dir" ] || continue
+              rel="${dir#$M2/}"
+              cp -r "$dir" "/tmp/m2-upload/$rel"
+            done
           done
         done
+        python3 -I -c "
+import os, glob
+upload = '/tmp/m2-upload'
+removed = 0
+for root, dirs, files in os.walk(upload):
+    for f in files:
+        if '-SNAPSHOT' in root and f.endswith('.jar') and '-20' in f:
+            os.remove(os.path.join(root, f))
+            removed += 1
+        if f == 'maven-metadata-local.xml':
+            os.remove(os.path.join(root, f))
+            removed += 1
+if removed: print(f'::notice::Cleaned {removed} stale timestamped SNAPSHOT files')
+"
         NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
         echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 
