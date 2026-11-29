@@ -192,11 +192,18 @@ runs:
           bash docs/run-with-progress.sh --parallel "$PHASE_NAME" mvn $MVN_GOAL -fae -T 1C $SKIP_FLAG -f $POM $MVN_COMMON $MAVEN_ARGS ${{ inputs.maven-extra }}
         done
 
-    - name: Collect new artifacts
+    - name: Collect built artifacts
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
       run: |
-        echo "::notice::Uploading all casehub artifacts from this level"
+        mkdir -p /tmp/m2-upload
+        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.xml' \) -newer /tmp/m2-build-marker 2>/dev/null | while read f; do
+          rel="${f#$HOME/.m2/repository/io/casehub/}"
+          mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
+          cp "$f" "/tmp/m2-upload/$rel"
+        done
+        NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
+        echo "::notice::Uploading $NEW artifacts built this level"
 
     - name: Compute artifact name
       id: artifact-name
@@ -210,7 +217,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.artifact-name.outputs.safe-name }}
-        path: ~/.m2/repository/io/casehub
+        path: /tmp/m2-upload
         retention-days: 1
         compression-level: 1
         if-no-files-found: warn
