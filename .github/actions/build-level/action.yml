@@ -148,7 +148,7 @@ runs:
     - name: Snapshot before build
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
-      run: touch /tmp/m2-build-marker
+      run: echo "build marker — repos=${{ inputs.repos }}"
 
     - name: Build
       shell: bash
@@ -197,13 +197,25 @@ runs:
       shell: bash
       run: |
         mkdir -p /tmp/m2-upload
-        find ~/.m2/repository/io/casehub -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.xml' \) -newer /tmp/m2-build-marker 2>/dev/null | while read f; do
-          rel="${f#$HOME/.m2/repository/io/casehub/}"
-          mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
-          cp "$f" "/tmp/m2-upload/$rel"
+        REPOS="${{ inputs.repos }}"
+        M2=~/.m2/repository/io/casehub
+        for repo in $REPOS; do
+          pattern="casehub-${repo}"
+          if [ "$repo" = "pages" ]; then pattern="casehub-pages"; fi
+          if [ "$repo" = "worker" ]; then pattern="casehub-worker"; fi
+          for dir in "$M2"/${pattern}*/; do
+            [ -d "$dir" ] || continue
+            rel="${dir#$M2/}"
+            cp -r "$dir" "/tmp/m2-upload/$rel"
+          done
+          for dir in "$M2"/${repo}*/; do
+            [ -d "$dir" ] || continue
+            rel="${dir#$M2/}"
+            cp -r "$dir" "/tmp/m2-upload/$rel"
+          done
         done
         NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
-        echo "::notice::Uploading $NEW artifacts built this level"
+        echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 
     - name: Compute artifact name
       id: artifact-name
