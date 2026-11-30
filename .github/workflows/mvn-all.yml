@@ -157,11 +157,6 @@ jobs:
             fi
           done
           wait
-          echo "Resolving dynamic plugin deps (spotless, surefire provider)..."
-          mvn com.diffplug.spotless:spotless-maven-plugin:3.4.0:apply -f engine/pom.xml --batch-mode -ntp -q 2>/dev/null || true
-          mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
-          mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
-          mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
           ELAPSED=$(( $(date +%s) - START ))
           CACHE_SIZE_AFTER=$(du -s ~/.m2/repository 2>/dev/null | cut -f1 || echo 0)
           DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
@@ -186,11 +181,36 @@ jobs:
           else
             echo "✓ No version divergence"
           fi
+      - name: Ensure plugin runtime deps are cached
+        id: plugin-deps
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          # Plugin runtime deps (surefire provider) aren't resolved by
+          # dependency:go-offline. Check if present, download only what's missing.
+          MISSING=0
+          for art in surefire-junit-platform surefire-api surefire-logger-api; do
+            if [ ! -d ~/.m2/repository/org/apache/maven/surefire/$art/3.5.6 ]; then
+              MISSING=$((MISSING + 1))
+            fi
+          done
+          if [ "$MISSING" -gt 0 ]; then
+            echo "::notice::Downloading $MISSING missing surefire provider artifacts..."
+            mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+            mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+            mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+            if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+              echo "::notice::Cache was stale (missing plugin deps) — deleting to force re-save"
+              gh cache delete "m2-deps-${{ runner.os }}-${{ hashFiles('parent/pom.xml', 'platform/pom.xml') }}" --repo ${{ github.repository }} 2>/dev/null || true
+              echo "needs_save=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - name: Strip casehub SNAPSHOTs from dependency cache
-        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || steps.plugin-deps.outputs.needs_save == 'true')
         run: rm -rf ~/.m2/repository/io/casehub 2>/dev/null || true
       - name: Save dependency cache
-        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || steps.plugin-deps.outputs.needs_save == 'true')
         uses: actions/cache/save@v4
         with:
           path: ~/.m2/repository
