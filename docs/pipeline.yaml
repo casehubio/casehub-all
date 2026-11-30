@@ -13,8 +13,8 @@
 #         Requires repos: [single-repo]. Base modules (depended on by others)
 #         are assigned automatically — no manual base/slice split needed.
 # timeout: build step timeout in minutes (default: 30)
-# pom:    override POM path for a repo (default: $repo/pom.xml)
-# maven_extra: per-repo extra Maven args (e.g. "-pl !npm-packages")
+# build-file: override build file path for a repo (default: $repo/<provider_build_file>)
+# extra-args: per-repo extra build args (e.g. "-pl !npm-packages")
 # test_slices: compile once at this level, fan out test slices to the NEXT level.
 #   When test_mode=run: repo compiles with -DskipTests here, test slices
 #   are injected into the next level's matrix running mvn test -pl <modules>.
@@ -45,7 +45,7 @@ levels:
   - id: L1
     resume: true
     timeout: 35
-    maven_extra:
+    extra-args:
       qhorus: "-pl api -am"
       connectors: "-pl !integration-tests,!mcp-server-connectors"
     names:
@@ -83,9 +83,9 @@ levels:
 
   - id: L5
     timeout: 25
-    maven_extra:
+    extra-args:
       casehub-mosaic: "-pl !npm-packages"
-    pom:
+    build-file:
       drafthouse: drafthouse/server/pom.xml
     stacks:
       - [ops]
