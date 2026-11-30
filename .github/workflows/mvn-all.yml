@@ -652,34 +652,37 @@ jobs:
             git pull --rebase origin main || true
             git push
           }
+      # Save casehub snapshot cache even on partial failure — if L0-L3 passed but L4
+      # failed, the cache should have L0-L3 artifacts so the next resume from L4 works.
+      # Only skip on cancellation (no artifacts to save).
       - name: Restore snapshot cache baseline
-        if: steps.result.outputs.build_ok == 'true'
+        if: always() && steps.result.outputs.cancelled != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/io/casehub
           key: m2-casehub-${{ runner.os }}-latest
       - name: Download all build artifacts for cache
-        if: steps.result.outputs.build_ok == 'true'
+        if: always() && steps.result.outputs.cancelled != 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: "m2-*"
           path: ~/.m2/repository/io/casehub
           merge-multiple: true
         continue-on-error: true
-      - name: Count artifacts for publish
-        if: steps.result.outputs.build_ok == 'true'
+      - name: Count artifacts for cache
+        if: always() && steps.result.outputs.cancelled != 'true'
         id: artifacts
         run: |
           COUNT=$(find ~/.m2/repository/io/casehub -name '*.jar' 2>/dev/null | wc -l | tr -d ' ')
           echo "jar_count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "::notice::Artifact count: $COUNT JARs in .m2 cache"
       - name: Delete old snapshot cache
-        if: steps.result.outputs.build_ok == 'true'
+        if: always() && steps.result.outputs.cancelled != 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: gh cache delete "m2-casehub-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
       - name: Save casehub snapshot cache
-        if: steps.result.outputs.build_ok == 'true'
+        if: always() && steps.result.outputs.cancelled != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.m2/repository/io/casehub
