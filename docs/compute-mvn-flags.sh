@@ -24,7 +24,9 @@ MAVEN_ARGS="${4:-}"
 
 # -nsu: reactor builds all SNAPSHOTs from source — never check remote repos
 # for SNAPSHOT metadata (avoids 401/429 from GitHub Packages / Maven Central)
-FLAGS="--batch-mode -ntp -nsu -Dquarkus.http.test-port=0"
+# -DinstallAtEnd: defer .m2 installs to reactor end — prevents MNG-6843 race
+# where -T 1C threads read partially-written JARs from .m2 during compilation
+FLAGS="--batch-mode -ntp -nsu -Dquarkus.http.test-port=0 -DinstallAtEnd=true"
 
 if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
   FLAGS="$FLAGS -DskipTests"
