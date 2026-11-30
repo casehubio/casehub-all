@@ -42,11 +42,6 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Clone overunity scripts
-      if: github.event.inputs.test_mode != 'dry'
-      shell: bash
-      run: test -d .overunity || git clone --depth=1 https://github.com/casehubio/overunity.git .overunity
-
     - name: Init submodules
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
@@ -204,7 +199,7 @@ runs:
           if [ "$REPO_COUNT" -eq 1 ] && [ "${{ inputs.name }}" != "$repo" ]; then
             PHASE_NAME="${{ inputs.name }}"
           fi
-          bash .overunity/scripts/run-with-progress.sh --parallel "$PHASE_NAME" mvn $MVN_GOAL -fae -T 1C $SKIP_FLAG -f $POM $MVN_COMMON $MAVEN_ARGS ${{ inputs.maven-extra }}
+          bash docs/run-with-progress.sh --parallel "$PHASE_NAME" mvn $MVN_GOAL -fae -T 1C $SKIP_FLAG -f $POM $MVN_COMMON $MAVEN_ARGS ${{ inputs.maven-extra }}
         done
 
     - name: Collect built artifacts
