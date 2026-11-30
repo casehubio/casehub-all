@@ -666,9 +666,17 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: "m2-*"
-          path: ~/.m2/repository/io/casehub
-          merge-multiple: true
+          path: /tmp/m2-artifacts
         continue-on-error: true
+      - name: Merge artifacts into cache (sequential to avoid CRC races)
+        if: always() && steps.result.outputs.cancelled != 'true'
+        run: |
+          mkdir -p ~/.m2/repository/io/casehub
+          for dir in /tmp/m2-artifacts/m2-*/; do
+            [ -d "$dir" ] || continue
+            cp -r "$dir"* ~/.m2/repository/io/casehub/ 2>/dev/null || true
+          done
+          rm -rf /tmp/m2-artifacts
       - name: Count artifacts for cache
         if: always() && steps.result.outputs.cancelled != 'true'
         id: artifacts

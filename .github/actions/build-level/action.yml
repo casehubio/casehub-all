@@ -120,8 +120,18 @@ runs:
       continue-on-error: ${{ github.event.inputs.resume_from != '' }}
       with:
         pattern: "m2-*"
-        path: ~/.m2/repository/io/casehub
-        merge-multiple: true
+        path: /tmp/m2-artifacts
+
+    - name: Merge artifacts into .m2 (sequential to avoid CRC races)
+      if: github.event.inputs.test_mode != 'dry'
+      shell: bash
+      run: |
+        mkdir -p ~/.m2/repository/io/casehub
+        for dir in /tmp/m2-artifacts/m2-*/; do
+          [ -d "$dir" ] || continue
+          cp -r "$dir"* ~/.m2/repository/io/casehub/ 2>/dev/null || true
+        done
+        rm -rf /tmp/m2-artifacts
 
     - name: Validate JARs
       if: github.event.inputs.test_mode != 'dry'
