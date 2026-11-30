@@ -655,12 +655,21 @@ jobs:
       # Save casehub snapshot cache even on partial failure — if L0-L3 passed but L4
       # failed, the cache should have L0-L3 artifacts so the next resume from L4 works.
       # Only skip on cancellation (no artifacts to save).
+      # Guard: only save when current JAR count >= baseline — prevents a partial build
+      # from regressing the cache (e.g., build fails at L1 → cache loses L2-L3 artifacts).
       - name: Restore snapshot cache baseline
         if: always() && steps.result.outputs.cancelled != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/io/casehub
           key: m2-casehub-${{ runner.os }}-latest
+      - name: Count baseline artifacts
+        if: always() && steps.result.outputs.cancelled != 'true'
+        id: baseline
+        run: |
+          BASELINE=$(find ~/.m2/repository/io/casehub -name '*.jar' 2>/dev/null | wc -l | tr -d ' ')
+          echo "jar_count=$BASELINE" >> "$GITHUB_OUTPUT"
+          echo "::notice::Baseline artifact count: $BASELINE JARs"
       - name: Download all build artifacts for cache
         if: always() && steps.result.outputs.cancelled != 'true'
         uses: actions/download-artifact@v4
@@ -677,20 +686,27 @@ jobs:
             cp -r "$dir"* ~/.m2/repository/io/casehub/ 2>/dev/null || true
           done
           rm -rf /tmp/m2-artifacts
-      - name: Count artifacts for cache
+      - name: Count merged artifacts
         if: always() && steps.result.outputs.cancelled != 'true'
         id: artifacts
         run: |
           COUNT=$(find ~/.m2/repository/io/casehub -name '*.jar' 2>/dev/null | wc -l | tr -d ' ')
           echo "jar_count=$COUNT" >> "$GITHUB_OUTPUT"
-          echo "::notice::Artifact count: $COUNT JARs in .m2 cache"
+          BASELINE=${{ steps.baseline.outputs.jar_count }}
+          echo "::notice::Artifact count: $COUNT JARs (baseline: $BASELINE)"
+          if [ "$COUNT" -lt "$BASELINE" ]; then
+            echo "::warning::Artifact count regressed ($COUNT < $BASELINE) — skipping cache save"
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Delete old snapshot cache
-        if: always() && steps.result.outputs.cancelled != 'true'
+        if: always() && steps.result.outputs.cancelled != 'true' && steps.artifacts.outputs.save == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: gh cache delete "m2-casehub-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
       - name: Save casehub snapshot cache
-        if: always() && steps.result.outputs.cancelled != 'true'
+        if: always() && steps.result.outputs.cancelled != 'true' && steps.artifacts.outputs.save == 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.m2/repository/io/casehub
