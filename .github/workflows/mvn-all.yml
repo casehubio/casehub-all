@@ -317,10 +317,10 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Init submodules
         run: |
-          git submodule update --init --depth=1 parent platform
+          git submodule update --init --depth=50 parent platform
           # Full init only when submodule_update needs all repos
           if [ "${{ inputs.submodule_update }}" = "all" ]; then
-            git submodule update --init --depth=1
+            git submodule update --init --depth=50
           fi
 
       - name: Check dependency graph for cycles

@@ -45,7 +45,7 @@ runs:
     - name: Init submodules
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
-      run: git submodule update --init --depth=1 parent platform ${{ inputs.repos }}
+      run: git submodule update --init --depth=50 parent platform ${{ inputs.repos }}
 
     - name: Pull latest submodules (resume)
       if: github.event.inputs.resume_from != '' && github.event.inputs.submodule_update != 'pinned' && github.event.inputs.test_mode != 'dry'
