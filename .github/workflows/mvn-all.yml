@@ -221,10 +221,10 @@ jobs:
         with:
           sparse-checkout: |
             docs/pipeline.yaml
-            docs/compute-matrices.py
-            docs/compute-mvn-flags.sh
             docs/init-dashboard-full.py
           sparse-checkout-cone-mode: false
+      - name: Clone overunity scripts
+        run: git clone --depth=1 https://github.com/casehubio/overunity.git .overunity
       - name: Initialize CI dashboard
         env:
           CI_DASHBOARD_URL: https://casehub-ci-dashboard.casehub.workers.dev
@@ -286,10 +286,10 @@ jobs:
           if [ -s /tmp/timing-data.json ] && [ "$(cat /tmp/timing-data.json)" != "{}" ]; then
             TIMING_ARG="--timing-json /tmp/timing-data.json"
           fi
-          python3 docs/compute-matrices.py --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --test-mode="${{ inputs.test_mode }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
+          python3 .overunity/scripts/compute-matrices.py --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --test-mode="${{ inputs.test_mode }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute Maven flags
         id: flags
-        run: bash docs/compute-mvn-flags.sh "${{ inputs.test_mode }}" "${{ inputs.quarkus_build }}" "${{ inputs.skip_enforcer }}" "${{ inputs.maven_args }}"
+        run: bash .overunity/scripts/providers/maven/provider.sh "${{ inputs.test_mode }}" "${{ inputs.quarkus_build }}" "${{ inputs.skip_enforcer }}" "${{ inputs.maven_args }}"
 
   # Phase 0: Prepare — checkout, submodule update, platform base
   prepare:
@@ -315,6 +315,8 @@ jobs:
         with:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Clone overunity scripts
+        run: git clone --depth=1 https://github.com/casehubio/overunity.git .overunity
       - name: Init submodules
         run: |
           git submodule update --init --depth=50 parent platform
@@ -324,15 +326,15 @@ jobs:
           fi
 
       - name: Check dependency graph for cycles
-        run: python3 docs/check-cycles.py
+        run: python3 .overunity/scripts/check-cycles.py
 
       - name: Validate pipeline consistency
-        run: python3 docs/check-pipeline-consistency.py || echo "::warning::Pipeline consistency check found issues"
+        run: python3 .overunity/scripts/check-pipeline-consistency.py || echo "::warning::Pipeline consistency check found issues"
         continue-on-error: true
 
 
       - name: Update submodules
-        run: bash docs/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
         timeout-minutes: 5
 
       - name: Record SHA manifest
@@ -361,7 +363,7 @@ jobs:
 
       - name: Configure Maven flags
         id: flags
-        run: bash docs/compute-mvn-flags.sh --env "${{ inputs.test_mode }}" "${{ inputs.quarkus_build }}" "${{ inputs.skip_enforcer }}" "${{ inputs.maven_args }}"
+        run: bash .overunity/scripts/providers/maven/provider.sh --env "${{ inputs.test_mode }}" "${{ inputs.quarkus_build }}" "${{ inputs.skip_enforcer }}" "${{ inputs.maven_args }}"
 
       - name: Install parent POMs
         if: inputs.test_mode != 'dry'
@@ -374,7 +376,7 @@ jobs:
 
       - name: "Platform: build"
         run: |
-          SKIP_VERIFY=true bash docs/run-with-progress.sh --parallel "platform" mvn install -T 1C -f platform/pom.xml -pl '!memory-simulation-core' $MVN_COMMON $MAVEN_ARGS
+          SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh --parallel "platform" mvn install -T 1C -f platform/pom.xml -pl '!memory-simulation-core' $MVN_COMMON $MAVEN_ARGS
         timeout-minutes: 20
 
       - name: Validate produced JARs
@@ -401,7 +403,7 @@ jobs:
   # Levels 1-9: data-driven from pipeline.yaml via config job outputs.
   # Shared build steps live in .github/actions/build-level/action.yml.
   # To change repo assignments, edit docs/pipeline.yaml — matrices are
-  # computed at runtime by docs/compute-matrices.py.
+  # computed at runtime by .overunity/scripts/compute-matrices.py.
 
   level1:
     name: "L1: ${{ matrix.name }}"
@@ -608,12 +610,14 @@ jobs:
         with:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Clone overunity scripts
+        run: git clone --depth=1 https://github.com/casehubio/overunity.git .overunity
       - name: Configure git
         run: |
           git config user.email "github-actions@github.com"
           git config user.name "GitHub Actions"
       - name: Update submodules
-        run: bash docs/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
         timeout-minutes: 5
       - name: Compute build result
         id: result
@@ -638,9 +642,9 @@ jobs:
         if: always() && steps.result.outputs.cancelled != 'true'
         run: |
           if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
-            bash docs/update-progress.sh finish success || true
+            bash .overunity/scripts/update-progress.sh finish success || true
           else
-            bash docs/update-progress.sh finish failure || true
+            bash .overunity/scripts/update-progress.sh finish failure || true
           fi
       - name: Advance submodule pointers
         if: steps.result.outputs.build_ok == 'true'
@@ -715,7 +719,7 @@ jobs:
         if: steps.result.outputs.build_ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: bash docs/publish-packages.sh
+        run: bash .overunity/scripts/publish-packages.sh
         continue-on-error: true
       - name: Build summary
         if: always()
@@ -748,4 +752,4 @@ jobs:
             level3=${{ needs.level3.result }}
             level2=${{ needs.level2.result }}
             level1=${{ needs.level1.result }}
-        run: bash docs/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
