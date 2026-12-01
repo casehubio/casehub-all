@@ -205,9 +205,24 @@ jobs:
           done
           if [ "$MISSING" -gt 0 ]; then
             echo "::notice::Downloading $MISSING missing surefire provider artifacts..."
-            mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
-            mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
-            mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+            for attempt in 1 2 3; do
+              mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+              mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+              mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:3.5.6 --batch-mode -ntp -q 2>/dev/null || true
+              find ~/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+              STILL_MISSING=0
+              for art in surefire-junit-platform surefire-api surefire-logger-api; do
+                if [ ! -f ~/.m2/repository/org/apache/maven/surefire/$art/3.5.6/$art-3.5.6.jar ]; then
+                  STILL_MISSING=$((STILL_MISSING + 1))
+                fi
+              done
+              if [ "$STILL_MISSING" -eq 0 ]; then
+                echo "::notice::All surefire artifacts resolved (attempt $attempt)"
+                break
+              fi
+              echo "::warning::Attempt $attempt: $STILL_MISSING surefire artifacts still missing — retrying in 10s"
+              sleep 10
+            done
             if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
               echo "::notice::Cache was stale (missing plugin deps) — deleting to force re-save"
               gh cache delete "m2-deps-${{ runner.os }}-${{ hashFiles('parent/pom.xml', 'platform/pom.xml') }}" --repo ${{ github.repository }} 2>/dev/null || true
