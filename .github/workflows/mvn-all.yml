@@ -132,7 +132,7 @@ jobs:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Init cache-key submodules
-        run: git submodule update --init --depth=50 parent platform
+        run: git submodule update --init --depth=0 parent platform
       - name: Restore dependency cache
         id: cache-restore
         uses: actions/cache/restore@v4
@@ -142,7 +142,7 @@ jobs:
           restore-keys: m2-deps-${{ runner.os }}-
       - name: Full submodule checkout (cache miss only)
         if: steps.cache-restore.outputs.cache-hit != 'true'
-        run: git submodule update --init --depth=50
+        run: git submodule update --init --depth=0
       - if: inputs.test_mode != 'dry'
         uses: actions/setup-java@v4
         with: { java-version: '22', distribution: 'temurin', server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
@@ -344,10 +344,10 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Init submodules
         run: |
-          git submodule update --init --depth=50 parent platform
+          git submodule update --init --depth=0 parent platform
           # Full init only when submodule_update needs all repos
           if [ "${{ inputs.submodule_update }}" = "all" ]; then
-            git submodule update --init --depth=50
+            git submodule update --init --depth=0
           fi
 
       - name: Check dependency graph for cycles
