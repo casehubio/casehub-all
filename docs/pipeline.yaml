@@ -85,7 +85,7 @@ levels:
     timeout: 25
     extra-args:
       casehub-mosaic: "-pl !npm-packages"
-    build-file:
+    pom:
       drafthouse: drafthouse/server/pom.xml
     stacks:
       - [ops]
