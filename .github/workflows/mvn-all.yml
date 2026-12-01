@@ -125,14 +125,14 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      # Minimal checkout — only parent + platform submodules for cache key hash.
+      # Full recursive checkout only on cache miss (needs all POMs for go-offline).
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
-          fetch-depth: 50
+          submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
-      - if: inputs.test_mode != 'dry'
-        uses: actions/setup-java@v4
-        with: { java-version: '22', distribution: 'temurin', server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
+      - name: Init cache-key submodules
+        run: git submodule update --init --depth=50 parent platform
       - name: Restore dependency cache
         id: cache-restore
         uses: actions/cache/restore@v4
@@ -140,6 +140,12 @@ jobs:
           path: ~/.m2/repository
           key: m2-deps-${{ runner.os }}-${{ hashFiles('parent/pom.xml', 'platform/pom.xml') }}
           restore-keys: m2-deps-${{ runner.os }}-
+      - name: Full submodule checkout (cache miss only)
+        if: steps.cache-restore.outputs.cache-hit != 'true'
+        run: git submodule update --init --depth=50
+      - if: inputs.test_mode != 'dry'
+        uses: actions/setup-java@v4
+        with: { java-version: '22', distribution: 'temurin', server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
       - name: Verify and complete dependencies
         id: download
         if: steps.cache-restore.outputs.cache-hit != 'true'
