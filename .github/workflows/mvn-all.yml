@@ -35,6 +35,7 @@ on:
           - L4
           - L5
           - L6
+          - L7
         default: ''
       resume_repos:
         description: "Only rebuild these repos at the resume level (comma-separated). Empty = all repos at that level."

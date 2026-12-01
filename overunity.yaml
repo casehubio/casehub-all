@@ -19,6 +19,11 @@ dashboard:
   url: https://casehub-ci-dashboard.casehub.workers.dev
   token-secret: CI_DASHBOARD_TOKEN
 
+storage:
+  backend: turso
+  url: https://your-turso-worker.workers.dev
+  token-secret: TURSO_TOKEN
+
 publish:
   target: github-pages
   format: maven
