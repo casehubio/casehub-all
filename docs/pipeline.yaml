@@ -75,6 +75,8 @@ levels:
   - id: L4
     resume: true
     timeout: 30
+    extra-args:
+      desiredstate: "-pl !bridge/terraform"
     stacks:
       - [ras, desiredstate]
       - [claudony]
