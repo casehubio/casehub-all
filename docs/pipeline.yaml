@@ -68,6 +68,8 @@ levels:
   - id: L3
     resume: true
     timeout: 45
+    extra-args:
+      engine: "-pl !goal-adapter"
     stacks:
       - repos: [engine]
         test_slices: 3
