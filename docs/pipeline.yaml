@@ -78,9 +78,10 @@ levels:
     resume: true
     timeout: 30
     extra-args:
-      desiredstate: "-pl !bridge/terraform"
     stacks:
-      - [ras, desiredstate]
+      - [ras]
+      - repos: [desiredstate]
+        maven_extra: "-pl !bridge/terraform"
       - [claudony]
       - [agency]
       - [casehub-langchain4j, workers]
