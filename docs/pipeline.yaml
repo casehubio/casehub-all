@@ -82,7 +82,8 @@ levels:
       - repos: [desiredstate]
         maven_extra: "-pl !bridge/terraform"
       - [claudony]
-      - [agency]
+      - repos: [agency]
+        maven_extra: "-pl !engine-adapter,!engine-adapter-core,!engine-adapter-spring"
       - [casehub-langchain4j, workers]
 
   - id: L5
