@@ -164,8 +164,14 @@ def build_matrix(level):
             repos_str = ' '.join(repos)
             name = stack.get('name', ', '.join(repos))
             entry = {'name': name, 'repos': repos_str}
+            extras = []
             if stack.get('maven_extra'):
-                entry['maven_extra'] = stack['maven_extra']
+                extras.append(stack['maven_extra'])
+            for repo in repos:
+                if repo in maven_extra:
+                    extras.append(maven_extra[repo])
+            if extras:
+                entry['maven_extra'] = ' '.join(extras)
             stack_poms = {}
             for repo in repos:
                 if repo in pom_overrides:
