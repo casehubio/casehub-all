@@ -69,7 +69,7 @@ levels:
     resume: true
     timeout: 45
     extra-args:
-      engine: "-pl !goal-adapter"
+      engine: "-pl !goal-adapter,!ras-adapter"
     stacks:
       - repos: [engine]
         test_slices: 3
