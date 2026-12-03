@@ -77,7 +77,6 @@ levels:
   - id: L4
     resume: true
     timeout: 30
-    extra-args:
     stacks:
       - [ras]
       - repos: [desiredstate]
