@@ -153,7 +153,7 @@ def build_matrix(level):
         return {'slice': labels}
 
     pom_overrides = level.get('pom', {})
-    maven_extra = level.get('maven_extra', {})
+    maven_extra = level.get('extra-args', level.get('maven_extra', {}))
     name_overrides = level.get('names', {})
 
     includes = []
