@@ -107,5 +107,6 @@ levels:
       - [chat-app, clinical, openclaw]
 
   - id: L7
+    resume: true
     stacks:
       - [scaffold, fsitrading]
