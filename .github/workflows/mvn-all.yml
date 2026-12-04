@@ -149,7 +149,7 @@ jobs:
         with: { java-version: '22', distribution: 'temurin', server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
       - name: Configure Google Maven Central mirror
         if: inputs.test_mode != 'dry'
-        run: python3 -c "import xml.etree.ElementTree as ET;t=ET.parse('$HOME/.m2/settings.xml');r=t.getroot();ns=r.tag.replace('settings','') if '}' in r.tag else '';m=ET.SubElement(r.find(f'{ns}mirrors') or ET.SubElement(r,'mirrors'),'mirror');ET.SubElement(m,'id').text='google-central';ET.SubElement(m,'mirrorOf').text='central';ET.SubElement(m,'url').text='https://maven-central.storage.googleapis.com/maven2/';t.write('$HOME/.m2/settings.xml',xml_declaration=True)"
+        run: sed -i 's|</settings>|<mirrors><mirror><id>google-central</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage.googleapis.com/maven2/</url></mirror></mirrors></settings>|' ~/.m2/settings.xml
       - name: Verify and complete dependencies
         id: download
         if: steps.cache-restore.outputs.cache-hit != 'true'
@@ -399,7 +399,7 @@ jobs:
 
       - name: Configure Google Maven Central mirror
         if: inputs.test_mode != 'dry'
-        run: python3 -c "import xml.etree.ElementTree as ET;t=ET.parse('$HOME/.m2/settings.xml');r=t.getroot();ns=r.tag.replace('settings','') if '}' in r.tag else '';m=ET.SubElement(r.find(f'{ns}mirrors') or ET.SubElement(r,'mirrors'),'mirror');ET.SubElement(m,'id').text='google-central';ET.SubElement(m,'mirrorOf').text='central';ET.SubElement(m,'url').text='https://maven-central.storage.googleapis.com/maven2/';t.write('$HOME/.m2/settings.xml',xml_declaration=True)"
+        run: sed -i 's|</settings>|<mirrors><mirror><id>google-central</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage.googleapis.com/maven2/</url></mirror></mirrors></settings>|' ~/.m2/settings.xml
 
       - name: Restore Maven cache
         if: inputs.test_mode != 'dry'
