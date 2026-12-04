@@ -66,6 +66,11 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
 
+    - name: Configure Google Maven Central mirror
+      if: github.event.inputs.test_mode != 'dry'
+      shell: bash
+      run: python3 docs/configure-maven-settings.py ~/.m2/settings.xml --mirror-url https://maven-central.storage.googleapis.com/maven2/
+
     - name: Set up Node 22
       if: github.event.inputs.test_mode != 'dry'
       uses: actions/setup-node@v4

@@ -147,6 +147,9 @@ jobs:
       - if: inputs.test_mode != 'dry'
         uses: actions/setup-java@v4
         with: { java-version: '22', distribution: 'temurin', server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
+      - name: Configure Google Maven Central mirror
+        if: inputs.test_mode != 'dry'
+        run: python3 docs/configure-maven-settings.py ~/.m2/settings.xml --mirror-url https://maven-central.storage.googleapis.com/maven2/
       - name: Verify and complete dependencies
         id: download
         if: steps.cache-restore.outputs.cache-hit != 'true'
@@ -394,6 +397,9 @@ jobs:
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
 
+      - name: Configure Google Maven Central mirror
+        if: inputs.test_mode != 'dry'
+        run: python3 docs/configure-maven-settings.py ~/.m2/settings.xml --mirror-url https://maven-central.storage.googleapis.com/maven2/
 
       - name: Restore Maven cache
         if: inputs.test_mode != 'dry'
