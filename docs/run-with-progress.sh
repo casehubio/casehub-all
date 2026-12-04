@@ -100,9 +100,12 @@ set -euo pipefail
 # Block JBoss Nexus snapshots in CI — casehub has no artifacts there.
 # JBoss 503s add ~10-50s per SNAPSHOT metadata lookup across 124+ modules.
 # Mirror redirects to Maven Central which returns 404 instantly.
+# Uses the same string-insertion script as the Google mirror to avoid
+# creating duplicate <mirrors> sections.
 if [ "${CI:-}" = "true" ] && [ ! -f /tmp/.jboss-blocked ]; then
-  if grep -q '</settings>' ~/.m2/settings.xml 2>/dev/null; then
-    sed -i 's|</settings>|<mirrors><mirror><id>block-jboss</id><mirrorOf>jboss-snapshots</mirrorOf><url>https://repo.maven.apache.org/maven2</url></mirror></mirrors></settings>|' ~/.m2/settings.xml
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -f "$SCRIPT_DIR/configure-maven-settings.py" ]; then
+    python3 "$SCRIPT_DIR/configure-maven-settings.py" ~/.m2/settings.xml --mirror-url https://repo.maven.apache.org/maven2 --mirror-id block-jboss --mirror-of jboss-snapshots
     touch /tmp/.jboss-blocked
   fi
 fi
