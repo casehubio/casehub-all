@@ -416,7 +416,7 @@ jobs:
       - name: Install parent POMs
         if: inputs.test_mode != 'dry'
         run: |
-          mvn install -N -f parent/pom.xml --batch-mode -q
+          mvn install -f parent/pom.xml --batch-mode -q
           mvn install -N -f platform/pom.xml --batch-mode -q
 
       - name: Clear cached resolution failures
