@@ -213,24 +213,25 @@ runs:
       run: |
         mkdir -p /tmp/m2-upload
         M2=~/.m2/repository/io/casehub
+        REPOS="${{ inputs.repos }}"
+        for repo in $REPOS; do
+          for prefix in "casehub-${repo}" "${repo}"; do
+            for dir in "$M2"/${prefix}*/; do
+              [ -d "$dir" ] || continue
+              rel="${dir#$M2/}"
+              cp -r "$dir" "/tmp/m2-upload/$rel"
+            done
+          done
+        done
+        # Sweep for artifacts with irregular names missed by prefix matching
         SNAPSHOT=/tmp/m2-snapshot.txt
         if [ -f "$SNAPSHOT" ]; then
           find "$M2" -type f -newer "$SNAPSHOT" | while IFS= read -r f; do
             rel="${f#$M2/}"
-            dir=$(dirname "/tmp/m2-upload/$rel")
-            mkdir -p "$dir"
-            cp "$f" "/tmp/m2-upload/$rel"
-          done
-        else
-          REPOS="${{ inputs.repos }}"
-          for repo in $REPOS; do
-            for prefix in "casehub-${repo}" "${repo}"; do
-              for dir in "$M2"/${prefix}*/; do
-                [ -d "$dir" ] || continue
-                rel="${dir#$M2/}"
-                cp -r "$dir" "/tmp/m2-upload/$rel"
-              done
-            done
+            dest="/tmp/m2-upload/$rel"
+            [ -f "$dest" ] && continue
+            mkdir -p "$(dirname "$dest")"
+            cp "$f" "$dest"
           done
         fi
         find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
