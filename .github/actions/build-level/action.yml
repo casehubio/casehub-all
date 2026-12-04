@@ -165,6 +165,11 @@ runs:
       shell: bash
       run: find ~/.m2/repository -name '*.lastUpdated' -type f -delete 2>/dev/null || true
 
+    - name: Snapshot .m2 before build
+      if: github.event.inputs.test_mode != 'dry'
+      shell: bash
+      run: touch /tmp/m2-snapshot.txt
+
     - name: Build
       shell: bash
       env:
@@ -212,21 +217,31 @@ runs:
       shell: bash
       run: |
         mkdir -p /tmp/m2-upload
-        REPOS="${{ inputs.repos }}"
         M2=~/.m2/repository/io/casehub
-        for repo in $REPOS; do
-          for prefix in "casehub-${repo}" "${repo}"; do
-            for dir in "$M2"/${prefix}*/; do
-              [ -d "$dir" ] || continue
-              rel="${dir#$M2/}"
-              cp -r "$dir" "/tmp/m2-upload/$rel"
+        SNAPSHOT=/tmp/m2-snapshot.txt
+        if [ -f "$SNAPSHOT" ]; then
+          find "$M2" -type f -newer "$SNAPSHOT" | while IFS= read -r f; do
+            rel="${f#$M2/}"
+            dir=$(dirname "/tmp/m2-upload/$rel")
+            mkdir -p "$dir"
+            cp "$f" "/tmp/m2-upload/$rel"
+          done
+        else
+          REPOS="${{ inputs.repos }}"
+          for repo in $REPOS; do
+            for prefix in "casehub-${repo}" "${repo}"; do
+              for dir in "$M2"/${prefix}*/; do
+                [ -d "$dir" ] || continue
+                rel="${dir#$M2/}"
+                cp -r "$dir" "/tmp/m2-upload/$rel"
+              done
             done
           done
-        done
+        fi
         find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
         find /tmp/m2-upload -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true
         NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
-        echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
+        echo "::notice::Uploading $NEW artifacts for repos: ${{ inputs.repos }}"
 
     - name: Compute artifact name
       id: artifact-name
