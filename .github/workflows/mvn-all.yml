@@ -147,15 +147,6 @@ jobs:
       - if: inputs.test_mode != 'dry'
         uses: actions/setup-java@v4
         with: { java-version: '22', distribution: 'temurin', server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
-      - name: Configure Google Maven Central mirror
-        if: inputs.test_mode != 'dry'
-        run: |
-          MIRROR='<mirror><id>google-central</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage.googleapis.com/maven2/</url></mirror>'
-          if grep -q '<mirrors' ~/.m2/settings.xml; then
-            sed -i "s|</mirrors>|${MIRROR}</mirrors>|" ~/.m2/settings.xml
-          else
-            sed -i "s|</settings>|<mirrors>${MIRROR}</mirrors></settings>|" ~/.m2/settings.xml
-          fi
       - name: Verify and complete dependencies
         id: download
         if: steps.cache-restore.outputs.cache-hit != 'true'
@@ -403,15 +394,6 @@ jobs:
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
 
-      - name: Configure Google Maven Central mirror
-        if: inputs.test_mode != 'dry'
-        run: |
-          MIRROR='<mirror><id>google-central</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage.googleapis.com/maven2/</url></mirror>'
-          if grep -q '<mirrors' ~/.m2/settings.xml; then
-            sed -i "s|</mirrors>|${MIRROR}</mirrors>|" ~/.m2/settings.xml
-          else
-            sed -i "s|</settings>|<mirrors>${MIRROR}</mirrors></settings>|" ~/.m2/settings.xml
-          fi
 
       - name: Restore Maven cache
         if: inputs.test_mode != 'dry'

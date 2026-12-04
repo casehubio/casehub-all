@@ -66,17 +66,6 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
 
-    - name: Configure Google Maven Central mirror
-      if: github.event.inputs.test_mode != 'dry'
-      shell: bash
-      run: |
-        MIRROR='<mirror><id>google-central</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage.googleapis.com/maven2/</url></mirror>'
-        if grep -q '<mirrors' ~/.m2/settings.xml; then
-          sed -i "s|</mirrors>|${MIRROR}</mirrors>|" ~/.m2/settings.xml
-        else
-          sed -i "s|</settings>|<mirrors>${MIRROR}</mirrors></settings>|" ~/.m2/settings.xml
-        fi
-
     - name: Set up Node 22
       if: github.event.inputs.test_mode != 'dry'
       uses: actions/setup-node@v4
