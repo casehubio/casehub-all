@@ -2,15 +2,14 @@ name: CI (Overunity)
 on:
   workflow_dispatch:
     inputs:
-      test_mode:
-        description: "dry = validate only, skip = compile only, run = full tests"
+      build_mode:
+        description: "dry = validate only, compile = compile only, full = compile + test"
         type: choice
         options:
           - dry
-          - skip
           - compile
-          - run
-        default: skip
+          - full
+        default: compile
       resume_from:
         description: "Resume from level"
         type: choice
@@ -46,7 +45,7 @@ jobs:
     uses: mdproctor/overunity/.github/workflows/reactor.yml@main
     with:
       config_path: overunity.yaml
-      test_mode: ${{ inputs.test_mode }}
+      build_mode: ${{ inputs.build_mode }}
       resume_from: ${{ inputs.resume_from }}
       resume_repos: ${{ inputs.resume_repos }}
       submodule_update: ${{ inputs.submodule_update }}
