@@ -612,7 +612,7 @@ jobs:
   level7:
     name: "L7: ${{ matrix.name }}"
     needs: [config, prepare, level6]
-    if: always() && !cancelled() && needs.level6.result == 'success'
+    if: always() && !cancelled() && (needs.level6.result == 'success' || inputs.resume_from == 'L7')
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l7 }}
     strategy:
