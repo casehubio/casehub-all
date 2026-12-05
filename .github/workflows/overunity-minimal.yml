@@ -1,0 +1,10 @@
+name: CI (Overunity minimal)
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      build_mode: dry
+    secrets: inherit
