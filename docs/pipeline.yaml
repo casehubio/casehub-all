@@ -49,7 +49,6 @@ levels:
       - [ledger, eidos]
       - [connectors]
       - [worker, pages]
-      - [qhorus]
 
   - id: L2
     resume: true
