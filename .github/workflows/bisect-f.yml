@@ -1,0 +1,16 @@
+name: "Bisect F: Full No Extra Perms"
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
+jobs:
+  test:
+    uses: mdproctor/overunity/.github/workflows/reactor-bisect-f.yml@bisect/reactor-96
+    with:
+      build_mode: dry
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
