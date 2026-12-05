@@ -232,6 +232,17 @@ jobs:
               echo "needs_save=true" >> "$GITHUB_OUTPUT"
             fi
           fi
+      - name: Resolve spotless dynamic deps
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        run: |
+          # Spotless downloads google-java-format at runtime — not covered by
+          # dependency:go-offline. Pre-resolve so builds don't hit Maven Central.
+          mvn dependency:resolve -Dartifact=com.google.googlejavaformat:google-java-format:1.17.0:jar:all-deps --batch-mode -ntp -q 2>/dev/null || true
+          if [ -f ~/.m2/repository/com/google/googlejavaformat/google-java-format/1.17.0/google-java-format-1.17.0-all-deps.jar ]; then
+            echo "::notice::Spotless formatter cached (google-java-format 1.17.0)"
+          else
+            echo "::warning::Failed to resolve spotless dynamic deps — builds may download at runtime"
+          fi
       - name: Strip casehub SNAPSHOTs from dependency cache
         if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || steps.plugin-deps.outputs.needs_save == 'true')
         run: rm -rf ~/.m2/repository/io/casehub 2>/dev/null || true

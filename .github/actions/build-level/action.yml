@@ -212,7 +212,7 @@ runs:
           bash docs/run-with-progress.sh --parallel "$PHASE_NAME" mvn $MVN_GOAL -fae -T 1C $SKIP_FLAG -f $POM $MVN_COMMON $MAVEN_ARGS ${{ inputs.maven-extra }}
         done
 
-    - name: Collect built artifacts
+    - name: Collect new artifacts
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
       run: |

@@ -918,25 +918,33 @@ def _():
 
 @test('init: retroactive fix corrects cancelled builds in history')
 def _():
-    """Historical entries archived as success/failure but with pending
-    phases should be retroactively corrected to cancelled."""
+    """Historical entries WITHOUT a conclusion but with pending phases
+    should be retroactively corrected to cancelled. Entries WITH a
+    conclusion (set by finalize) are left untouched — test slices
+    legitimately stay pending on compile-only builds."""
     old = {'current': {'run_id': 200, 'phases': [{'name': 'p', 'status': 'success'}],
                        'started': '2026-01-01T00:00:00Z'},
            'history': [
-               {'run_id': 100, 'conclusion': 'success',
+               {'run_id': 100,
                 'phases': [{'name': 'platform', 'status': 'success'},
                            {'name': 'ledger', 'status': 'pending'}]},
-               {'run_id': 99, 'conclusion': 'failure',
+               {'run_id': 99,
                 'phases': [{'name': 'platform', 'status': 'success'},
-                           {'name': 'engine', 'status': 'pending'}]},
+                           {'name': 'engine', 'status': 'in_progress'}]},
+               {'run_id': 98, 'conclusion': 'success',
+                'phases': [{'name': 'platform', 'status': 'success'},
+                           {'name': 'ledger', 'status': 'pending'}]},
            ]}
     data = run_init(old_progress=old)
     h100 = next(h for h in data['history'] if h['run_id'] == 100)
     h99 = next(h for h in data['history'] if h['run_id'] == 99)
+    h98 = next(h for h in data['history'] if h['run_id'] == 98)
     assert h100['conclusion'] == 'cancelled', \
-        f'run 100 should be retroactively cancelled, got {h100["conclusion"]}'
+        f'run 100 (no conclusion, pending phase) should be cancelled, got {h100.get("conclusion")}'
     assert h99['conclusion'] == 'cancelled', \
-        f'run 99 should be retroactively cancelled, got {h99["conclusion"]}'
+        f'run 99 (no conclusion, in_progress phase) should be cancelled, got {h99.get("conclusion")}'
+    assert h98['conclusion'] == 'success', \
+        f'run 98 (has conclusion) should stay success, got {h98["conclusion"]}'
 
 
 # ── Auto-distributed test slices ─────────────────────────────────
