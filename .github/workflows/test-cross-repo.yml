@@ -1,0 +1,7 @@
+name: Test cross-repo call
+on: workflow_dispatch
+jobs:
+  test:
+    uses: mdproctor/overunity/.github/workflows/test-callable.yml@main
+    with:
+      message: "hello from casehub-all"
