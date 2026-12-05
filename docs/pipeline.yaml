@@ -45,10 +45,6 @@ levels:
   - id: L1
     resume: true
     timeout: 35
-    extra-args:
-      qhorus: "-pl api -am"
-    names:
-      qhorus: qhorus-api
     stacks:
       - [ledger, eidos]
       - [connectors]
