@@ -62,6 +62,8 @@ levels:
   - id: L3
     resume: true
     timeout: 45
+    extra-args:
+      engine: "-Dcasehub.generators.skip=true"
     stacks:
       - repos: [engine]
         test_slices: 3
