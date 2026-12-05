@@ -47,7 +47,7 @@ levels:
     timeout: 35
     extra-args:
       qhorus: "-pl api -am"
-      connectors: "-pl !integration-tests,!mcp-server-connectors"
+      connectors: "-pl !integration-tests,!mcp-server-connectors,!chat-signal"
     names:
       qhorus: qhorus-api
     stacks:
