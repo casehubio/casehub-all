@@ -47,7 +47,6 @@ levels:
     timeout: 35
     extra-args:
       qhorus: "-pl api -am"
-      connectors: "-pl !integration-tests,!chat-signal"
     names:
       qhorus: qhorus-api
     stacks:
@@ -85,8 +84,6 @@ levels:
 
   - id: L5
     timeout: 25
-    extra-args:
-      casehub-mosaic: "-pl !npm-packages"
     pom:
       drafthouse: drafthouse/server/pom.xml
     stacks:
