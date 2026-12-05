@@ -76,8 +76,7 @@ levels:
     timeout: 30
     stacks:
       - [ras]
-      - repos: [desiredstate]
-        maven_extra: "-pl !bridge/terraform"
+      - [desiredstate]
       - [claudony]
       - [agency]
       - [casehub-langchain4j, workers]
