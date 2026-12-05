@@ -1,4 +1,5 @@
 org: casehubio
+topology-id: casehub-all
 
 build:
   provider: maven
