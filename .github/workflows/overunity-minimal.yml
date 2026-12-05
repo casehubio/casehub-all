@@ -3,8 +3,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+  test-build-level:
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
+      level: L0
+      matrix_json: '{"include":[{"name":"test","repos":"nonexistent"}]}'
+      timeout: 5
+      config_json: '{}'
       build_mode: dry
     secrets: inherit
