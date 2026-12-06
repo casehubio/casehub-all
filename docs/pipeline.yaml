@@ -82,7 +82,7 @@ levels:
 
   - id: L5
     timeout: 25
-    pom:
+    build-file:
       drafthouse: drafthouse/server/pom.xml
     stacks:
       - [ops]
