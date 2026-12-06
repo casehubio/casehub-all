@@ -71,6 +71,8 @@ levels:
   - id: L4
     resume: true
     timeout: 30
+    extra-args:
+      claudony: "-Dquarkus.build.skip=true"
     stacks:
       - [ras]
       - [desiredstate]
