@@ -34,6 +34,15 @@ on:
           - all
           - list
         default: pinned
+      test_timing:
+        description: "per-level = test alongside compile, skip = no tests"
+        type: choice
+        options:
+          - ''
+          - per-level
+          - after-pipeline
+          - skip
+        default: ''
 
 permissions:
   contents: write
@@ -49,6 +58,7 @@ jobs:
       resume_from: ${{ inputs.resume_from }}
       resume_repos: ${{ inputs.resume_repos }}
       submodule_update: ${{ inputs.submodule_update }}
+      test_timing: ${{ inputs.test_timing }}
     secrets:
       DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}
       GH_PAT: ${{ secrets.GH_PAT }}
