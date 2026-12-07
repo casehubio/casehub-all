@@ -3,13 +3,18 @@ on:
   workflow_dispatch:
     inputs:
       build_mode:
-        description: "dry = validate only, compile = compile only, full = compile + test"
+        description: "dry = validate only, compile = compile only, test = test only (from prior run), full = compile + test"
         type: choice
         options:
           - dry
           - compile
+          - test
           - full
         default: compile
+      source_run_id:
+        description: "Run ID to download artifacts from (test mode)"
+        type: string
+        default: ''
       resume_from:
         description: "Resume from level"
         type: choice
@@ -55,6 +60,7 @@ jobs:
     with:
       config_path: overunity.yaml
       build_mode: ${{ inputs.build_mode }}
+      source_run_id: ${{ inputs.source_run_id }}
       resume_from: ${{ inputs.resume_from }}
       resume_repos: ${{ inputs.resume_repos }}
       submodule_update: ${{ inputs.submodule_update }}
