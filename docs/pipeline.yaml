@@ -95,8 +95,4 @@ levels:
       - [quarkmind]
       - [devtown, aml, soc]
       - [chat-app, clinical, openclaw]
-
-  - id: L7
-    resume: true
-    stacks:
       - [scaffold, fsitrading]
