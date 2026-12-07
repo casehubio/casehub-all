@@ -212,7 +212,7 @@ a:hover { text-decoration: underline; }
 </div>
 
 <script>
-const WORKER_URL='https://casehub-ci-dashboard.casehub.workers.dev';
+const WORKER_URL='https://casehub-ci-dashboard.casehub.workers.dev/t/casehub-all';
 const POLL_MS=30000;
 function fmt(s){if(!s&&s!==0)return'—';if(s<60)return s+'s';const m=Math.floor(s/60),r=s%60;if(m<60)return r>0?m+'m'+r+'s':m+'m';return Math.floor(m/60)+'h'+(m%60)+'m';}
 function ago(t){return t?fmt(Math.floor((Date.now()-new Date(t).getTime())/1000)):'';}
@@ -591,7 +591,7 @@ async function triggerBuild(){
   const desc=resume?`resume from ${resume}`:`full build`;
   toast(`Triggering ${desc} (${inputs.test_mode})…`,'info');
   try{
-    const r=await fetch(WORKER_URL+'/github/dispatch',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify(inputs)});
+    const r=await fetch('https://casehub-ci-dashboard.casehub.workers.dev/github/dispatch',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify(inputs)});
     if(r.ok||r.status===204){
       toast(`Build triggered — ${desc}. Waiting for GitHub…`,'ok',6000);
       setTimeout(refresh,5000);setTimeout(refresh,15000);
@@ -608,7 +608,7 @@ async function cancelBuild(){
   if(!confirm('Cancel run #'+runId+'?'))return;
   const btn=document.getElementById('btn-cancel');btn.disabled=true;btn.textContent='Cancelling…';
   try{
-    const r=await fetch(WORKER_URL+'/github/cancel',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify({run_id:runId})});
+    const r=await fetch('https://casehub-ci-dashboard.casehub.workers.dev/github/cancel',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify({run_id:runId})});
     if(r.ok||r.status===202){toast('Run #'+runId+' cancelled','ok');setTimeout(refresh,3000);}
     else{toast('Cancel failed: '+r.status,'err');}
   }catch(e){toast('Error: '+e.message,'err');}
