@@ -12,6 +12,7 @@ build:
   extra-cache-key: native-sherpa
   extra-warm-commands:
     - mvn com.diffplug.spotless:spotless-maven-plugin:3.4.0:apply -f engine/pom.xml --batch-mode -ntp -q
+  test-timing: per-level
 
 pipeline: docs/pipeline.yaml
 
