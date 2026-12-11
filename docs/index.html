@@ -434,7 +434,7 @@ a:hover { text-decoration: underline; }
 </div>
 
 <script>
-const WORKER_URL=new URLSearchParams(location.search).get('worker')||window.location.origin;
+const WORKER_URL='https://casehub-ci-dashboard.casehub.workers.dev/t/casehub-all';
 const POLL_ACTIVE_MS=5000;
 const POLL_IDLE_MS=60000;
 function pollInterval(){const c=window._data?.current;return(c?.started&&!c?.conclusion)?POLL_ACTIVE_MS:POLL_IDLE_MS;}
