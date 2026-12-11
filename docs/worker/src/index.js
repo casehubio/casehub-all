@@ -50,6 +50,17 @@ async function cacheCurrentState(url, current, prefix) {
   }));
 }
 
+function applyReadTimeInference(current) {
+  if (!current || !current.phases) return current;
+  const view = JSON.parse(JSON.stringify(current));
+  view.phases = view.phases.map(p => { const s = { ...p }; delete s.test_results; delete s.all_module_times; delete s.slowest_modules; return s; });
+  let lastActive = -1;
+  for (let i = 0; i < view.phases.length; i++) { const s = view.phases[i].status; if (s === 'success' || s === 'failure' || s === 'in_progress' || s === 'testing') lastActive = i; }
+  if (lastActive > 0) for (let i = 0; i < lastActive; i++) { if (view.phases[i].status === 'pending') view.phases[i].status = 'success'; }
+  inferInProgress(view);
+  return view;
+}
+
 async function refreshDashboardCache(url, env, current, prefix, historyData) {
   prefix = prefix || '';
   const cache = caches.default;
@@ -62,7 +73,8 @@ async function refreshDashboardCache(url, env, current, prefix, historyData) {
     history = h.entries;
     _archives = h._archives;
   }
-  const data = JSON.stringify({ current, history, _archives });
+  const view = applyReadTimeInference(current);
+  const data = JSON.stringify({ current: view, history, _archives });
   const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString());
   await cache.put(cacheKey, new Response(data, {
     headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }

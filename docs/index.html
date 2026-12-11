@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CaseHub CI Dashboard</title>
+<title>Overunity CI Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/js-yaml@4/dist/js-yaml.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/uplot@1/dist/uPlot.iife.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1/dist/uPlot.min.css">
 <style>
 :root {
   --bg: #0d1117; --surface: #161b22; --surface2: #1c2128; --border: #30363d;
@@ -62,12 +64,16 @@ a:hover { text-decoration: underline; }
 .phase.success { background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.25); }
 .phase.failure { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.35); }
 .phase.failure .name { color: var(--red); }
-.phase.in_progress { background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.25); animation: pulse 2s ease-in-out infinite; }
+.phase.in_progress { background: rgba(245,158,11,0.22); border: 1px solid rgba(245,158,11,0.45); animation: pulse 2s ease-in-out infinite; }
 .phase.pending { background: rgba(107,114,128,0.06); border: 1px solid rgba(107,114,128,0.12); color: var(--muted); }
 .phase.verified { background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.25); }
 .phase.verified .name { color: var(--blue); }
 .phase.skipped { background: rgba(107,114,128,0.03); border: 1px dashed rgba(107,114,128,0.12); color: var(--dim); }
+.phase.testing { background: #2563eb22; border: 2px solid #2563eb; animation: testing-pulse 2s ease-in-out infinite; position: relative; }
+.phase.testing.has-results { border-color: #f59e0b; }
 @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.5} }
+@keyframes testing-pulse { 0%,100%{border-color:#2563eb}50%{border-color:#f59e0b} }
+.test-progress { position: absolute; bottom: 0; left: 0; height: 3px; transition: width 0.5s ease; }
 .fail-detail { color: var(--red); font-size: 8px; font-weight: 600; margin-top: 1px; }
 
 .detail-panel { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-top: 8px; display: none; }
@@ -91,7 +97,50 @@ a:hover { text-decoration: underline; }
 .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 12px; }
 .chart-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
 .chart-card h3 { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
-.chart-card svg { width: 100%; display: block; }
+.chart-card .uplot { width: 100% !important; }
+.chart-card canvas { display: block; }
+.chart-tooltip {
+  position: absolute; z-index: 50; pointer-events: none;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 10px; font-size: 10px;
+  color: var(--text); white-space: nowrap; display: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.chart-tooltip .ct-label { color: var(--muted); font-size: 9px; }
+.chart-tooltip .ct-value { font-weight: 700; font-size: 12px; }
+.chart-tooltip .ct-meta { color: var(--muted); font-size: 9px; margin-top: 2px; }
+
+.heal-panel { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+.heal-donut { text-align: center; min-width: 160px; }
+.heal-donut svg { display: block; margin: 0 auto 8px; }
+.heal-donut .hero { font-size: 28px; font-weight: 700; }
+.heal-donut .hero-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.heal-legend { display: flex; gap: 12px; justify-content: center; margin-top: 8px; font-size: 10px; }
+.heal-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.heal-legend .hl-healed::before { background: var(--green); }
+.heal-legend .hl-failed::before { background: var(--red); }
+.heal-legend .hl-unknown::before { background: var(--dim); }
+.heal-bars { display: flex; flex-direction: column; gap: 4px; }
+.heal-bar-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.heal-bar-label { width: 120px; text-align: right; color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heal-bar-track { flex: 1; height: 14px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+.heal-bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
+.heal-bar-value { width: 60px; font-size: 10px; color: var(--muted); }
+.heal-stats { display: flex; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+.heal-warn-banner { background: rgba(245,158,11,0.1); border: 1px solid var(--yellow); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
+.heal-warn-banner.consec { border-color: var(--red); background: rgba(239,68,68,0.1); }
+.heal-warn-item { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; }
+.heal-warn-item:last-child { margin-bottom: 0; }
+.heal-warn-icon { font-size: 14px; }
+.heal-warn-badge { padding: 1px 6px; border-radius: 8px; font-size: 9px; font-weight: 600; margin-left: 4px; }
+.heal-warn-badge.rate { background: rgba(245,158,11,0.2); color: var(--yellow); }
+.heal-warn-badge.consec { background: rgba(239,68,68,0.2); color: var(--red); }
+.heal-sparkline { margin-left: 6px; vertical-align: middle; }
+.heal-trend { font-size: 11px; margin-left: 4px; display: inline; }
+.heal-trend .up { color: var(--green); }
+.heal-trend .down { color: var(--red); }
+.heal-trend .flat { color: var(--muted); }
+@media(max-width:600px){ .heal-panel { grid-template-columns: 1fr; } .heal-donut { margin: 0 auto; } }
 
 .build-actions { display: flex; gap: 6px; margin-left: auto; }
 .build-actions button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--fg); font-size: 10px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
@@ -119,6 +168,96 @@ a:hover { text-decoration: underline; }
 @keyframes toast-in { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
 .build-actions button:disabled { opacity: 0.5; cursor: wait; }
 
+.compare-overlay { display: none; }
+.compare-overlay.open { display: block; }
+.compare-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.compare-toolbar h2 { font-size: 14px; font-weight: 700; }
+.compare-close { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 12px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.compare-close:hover { color: var(--text); border-color: var(--muted); }
+.compare-columns { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; margin-bottom: 12px; }
+.compare-col { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+.compare-col.baseline { border-top: 2px solid var(--blue); }
+.compare-col.target { border-top: 2px solid var(--purple); }
+.compare-col-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px; }
+.compare-col-header .run-label { font-size: 13px; font-weight: 700; }
+.compare-col-header .run-meta { font-size: 10px; color: var(--muted); }
+.compare-col-header .conclusion { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+.compare-col-header .conclusion.success { background: rgba(34,197,94,0.2); color: var(--green); }
+.compare-col-header .conclusion.failure { background: rgba(239,68,68,0.2); color: var(--red); }
+.compare-col-header .swap-btn { background: none; border: 1px dashed var(--border); border-radius: 4px; padding: 2px 8px; font-size: 9px; color: var(--muted); cursor: pointer; }
+.compare-col-header .swap-btn:hover { color: var(--text); border-color: var(--muted); }
+.compare-col .stat-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; font-size: 11px; }
+.compare-col .stat-row span { color: var(--muted); }
+.compare-col .stat-row strong { color: var(--text); }
+.compare-deltas { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; padding: 10px 0; min-width: 90px; }
+.compare-delta { font-size: 11px; font-weight: 600; text-align: center; }
+.compare-delta.better { color: var(--green); }
+.compare-delta.worse { color: var(--red); }
+.compare-delta.neutral { color: var(--muted); }
+.compare-delta .delta-label { font-size: 8px; color: var(--muted); text-transform: uppercase; display: block; }
+.compare-diff-section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 10px; }
+.compare-diff-section h3 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.compare-diff-table { width: 100%; font-size: 11px; border-collapse: collapse; }
+.compare-diff-table th { text-align: left; color: var(--muted); font-size: 9px; text-transform: uppercase; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.compare-diff-table td { padding: 4px 8px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+.compare-diff-table .new-fail { color: var(--red); }
+.compare-diff-table .resolved { color: var(--green); }
+.compare-diff-table .phase-flip { font-weight: 600; }
+.compare-diff-table .phase-flip.to-red { color: var(--red); }
+.compare-diff-table .phase-flip.to-green { color: var(--green); }
+.compare-no-diff { color: var(--muted); font-size: 11px; font-style: italic; padding: 8px; }
+.compare-picker { max-height: 300px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; }
+.compare-picker-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 11px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+.compare-picker-item:hover { background: rgba(255,255,255,0.02); }
+@media(max-width:800px){ .compare-columns { grid-template-columns: 1fr; } .compare-deltas { flex-direction: row; } }
+
+.health-gauge { display: flex; align-items: center; gap: 24px; justify-content: center; padding: 20px 16px; }
+.health-arc { text-align: center; position: relative; }
+.health-arc svg { display: block; margin: 0 auto; }
+.health-score { font-size: 36px; font-weight: 700; line-height: 1; }
+.health-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
+.health-trend { font-size: 12px; margin-top: 4px; }
+.health-trend .up { color: var(--green); }
+.health-trend .down { color: var(--red); }
+.health-trend .flat { color: var(--muted); }
+.health-components { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+.health-comp { text-align: center; min-width: 60px; }
+.health-comp .hc-val { font-size: 14px; font-weight: 600; }
+.health-comp .hc-label { font-size: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+.health-sparkline { margin-top: 6px; }
+.health-sparkline canvas { display: block; margin: 0 auto; }
+.health-nodata { color: var(--muted); text-align: center; padding: 12px; font-size: 11px; }
+@media(max-width:600px){ .health-gauge { flex-direction: column; gap: 12px; } }
+
+.dora-card { display: none; }
+.dora-toggle { float: right; font-size: 10px; }
+.dora-toggle button { background: none; border: 1px solid var(--border); color: var(--muted); padding: 2px 8px; border-radius: 4px; cursor: pointer; font-size: 10px; font-family: inherit; }
+.dora-toggle button.active { background: var(--surface2); color: var(--text); border-color: var(--text); }
+.dora-metrics { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+.dora-tile { flex: 1; min-width: 100px; text-align: center; }
+.dora-value { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.dora-delta { font-size: 11px; margin: 2px 0; }
+.dora-delta .up { color: var(--green); }
+.dora-delta .down { color: var(--red); }
+.dora-delta .neutral { color: var(--muted); }
+.dora-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+.dora-sparkline { margin: 4px auto; display: block; }
+
+.flaky-card { display: none; }
+.flaky-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.flaky-table th { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; text-align: left; padding: 4px 8px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border); }
+.flaky-table th:hover { color: var(--text); }
+.flaky-table th.sorted { color: var(--text); }
+.flaky-table td { font-size: 11px; padding: 4px 8px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+.flaky-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flaky-warn { color: var(--yellow); font-size: 10px; margin-right: 4px; }
+.flaky-rate { font-weight: 600; }
+.flaky-rate.high { color: var(--red); }
+.flaky-rate.med { color: var(--yellow); }
+.flaky-rate.low { color: var(--muted); }
+.flaky-history { vertical-align: middle; }
+.flaky-footer { font-size: 9px; color: var(--muted); margin-top: 6px; }
+
 .history-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 3px; overflow: hidden; }
 .history-summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; font-size: 11px; transition: background 0.1s; flex-wrap: wrap; }
 .history-summary:hover { background: rgba(255,255,255,0.02); }
@@ -139,23 +278,71 @@ a:hover { text-decoration: underline; }
 .last-green .history-summary { background: rgba(34,197,94,0.03); }
 .last-green-tag { font-size: 8px; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: 0.5px; }
 
-#event-log-entries { max-height: 200px; overflow-y: auto; font-size: 10px; color: var(--muted); line-height: 1.6; }
-#event-log-entries .ev-time { color: var(--dim); }
-#event-log-entries .ev-fetch { color: var(--blue); }
-#event-log-entries .ev-transition { color: var(--yellow); }
+.event-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+#event-search {
+  flex: 1; min-width: 120px; padding: 4px 8px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 5px; color: var(--text); font-size: 11px;
+  font-family: inherit; outline: none;
+}
+#event-search:focus { border-color: var(--blue); }
+#event-search::placeholder { color: var(--dim); }
+.event-filters { display: flex; gap: 4px; }
+.ev-chip {
+  padding: 2px 8px; border-radius: 10px; font-size: 10px;
+  font-weight: 600; cursor: pointer; border: 1px solid var(--border);
+  background: transparent; color: var(--muted); transition: all 0.15s;
+  font-family: inherit;
+}
+.ev-chip:hover { border-color: var(--muted); }
+.ev-chip.active[data-cat="build"] { background: rgba(34,197,94,0.15); color: var(--green); border-color: var(--green); }
+.ev-chip.active[data-cat="phase"] { background: rgba(59,130,246,0.15); color: var(--blue); border-color: var(--blue); }
+.ev-chip.active[data-cat="heal"]  { background: rgba(245,158,11,0.15); color: var(--yellow); border-color: var(--yellow); }
+.ev-chip.active[data-cat="debug"] { background: rgba(107,114,128,0.15); color: var(--dim); border-color: var(--dim); }
+#event-log-entries { max-height: 300px; overflow-y: auto; }
+.ev-row { padding: 3px 0; font-size: 10px; display: flex; gap: 6px; align-items: flex-start; border-bottom: 1px solid rgba(48,54,61,0.3); }
+.ev-icon { flex-shrink: 0; width: 12px; text-align: center; line-height: 1.6; }
+.ev-ts { color: var(--dim); flex-shrink: 0; width: 55px; font-variant-numeric: tabular-nums; }
+.ev-type { flex-shrink: 0; min-width: 95px; font-weight: 600; }
+.ev-msg { flex: 1; color: var(--text); }
+.ev-detail { padding: 4px 0 6px 73px; font-size: 9px; color: var(--muted); border-left: 2px solid var(--border); margin-left: 33px; display: none; }
+.ev-detail.open { display: block; }
+.ev-detail div { padding: 1px 0 1px 8px; }
+.ev-row.expandable { cursor: pointer; }
+.ev-row.expandable:hover { background: rgba(255,255,255,0.02); }
+.ev-empty { color: var(--dim); text-align: center; padding: 12px; font-size: 11px; }
+.ev-group { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 4px; overflow: hidden; }
+.ev-group-header { display: flex; align-items: center; gap: 8px; padding: 5px 8px; cursor: pointer; font-size: 11px; transition: background 0.1s; }
+.ev-group-header:hover { background: rgba(255,255,255,0.02); }
+.ev-group-header .ev-gdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.ev-group-header .ev-gdot.success { background: var(--green); }
+.ev-group-header .ev-gdot.failure { background: var(--red); }
+.ev-group-header .ev-gdot.in_progress { background: var(--blue); animation: pulse 2s ease-in-out infinite; }
+.ev-group-header .ev-gdot.cancelled { background: var(--dim); }
+.ev-group-header .ev-gtag { font-size: 9px; color: var(--muted); }
+.ev-group-header .ev-gexpand { color: var(--dim); font-size: 10px; margin-left: auto; transition: transform 0.2s; }
+.ev-group-header .ev-gexpand.open { transform: rotate(90deg); }
+.ev-group-body { display: none; border-top: 1px solid var(--border); }
+.ev-group-body.open { display: block; }
+.ev-chip.active[data-cat="group"] { background: rgba(168,85,247,0.15); color: var(--purple); border-color: var(--purple); }
 
 @media (max-width: 768px) {
   body { padding: 12px; }
   .pipe-parallel { grid-template-columns: repeat(2, 1fr); }
   .pipe-fan { display: none; }
   .charts { grid-template-columns: 1fr; }
+  .event-controls { flex-direction: column; align-items: stretch; }
+  #event-search { min-width: 100%; }
+  .event-filters { justify-content: flex-start; }
+  .ev-type { min-width: 70px; font-size: 9px; }
+  .ev-ts { width: 48px; font-size: 9px; }
 }
 </style>
 </head>
 <body>
 
 <div class="header">
-  <div><h1>CaseHub CI</h1><div class="subtitle">casehub-all reactor build</div></div>
+  <div><h1>Overunity CI</h1><div class="subtitle">reactor build dashboard</div></div>
   <div class="build-actions">
     <button class="btn-cancel" id="btn-cancel" onclick="cancelBuild()" style="display:none">Cancel</button>
     <button class="btn-build" onclick="showBuildModal()">Build</button>
@@ -167,8 +354,10 @@ a:hover { text-decoration: underline; }
 <div id="build-modal" class="build-modal" onclick="if(event.target===this)closeBuildModal()">
   <div class="build-modal-content">
     <h3 id="modal-title">Trigger Build</h3>
-    <label>Test mode</label>
-    <select id="opt-test-mode"><option value="dry">dry (pipeline only)</option><option value="skip">skip (compile only)</option><option value="compile">compile (no tests)</option><option value="run">run (full tests)</option></select>
+    <label>Build mode</label>
+    <select id="opt-build-mode"><option value="dry">dry (validate only)</option><option value="compile">compile (no tests)</option><option value="test">test (from cache)</option><option value="full">full (compile + test)</option></select>
+    <label id="source-run-id-label" style="display:none">Source Run ID (optional)</label>
+    <input type="text" id="opt-source-run-id" placeholder="Run ID from compile build" style="display:none">
     <label>Resume from</label>
     <select id="opt-resume"><option value="">From start (full build)</option><option value="auto">From last failure (auto-detect)</option></select>
     <label>Submodule update</label>
@@ -193,7 +382,28 @@ a:hover { text-decoration: underline; }
 </div>
 
 <div id="failure-banner" class="failure-banner"></div>
+
+<div id="health-gauge-card" class="card" style="display:none">
+  <h2>CI Health</h2>
+  <div id="health-gauge"></div>
+</div>
+
+<div id="dora-card" class="card dora-card">
+  <h2>DORA Metrics <span class="dora-toggle"><button id="dora-7d" class="active">7d</button> <button id="dora-30d">30d</button></span></h2>
+  <div id="dora-content"></div>
+</div>
+
+<div id="flaky-card" class="card flaky-card">
+  <h2>Flaky Tests</h2>
+  <div id="flaky-content"></div>
+</div>
+
 <div id="current-section"></div>
+
+<div id="heal-panel" class="card" style="display:none">
+  <h2>Self-Healing</h2>
+  <div id="heal-content"></div>
+</div>
 
 <div class="card">
   <h2>Trends</h2>
@@ -206,14 +416,30 @@ a:hover { text-decoration: underline; }
   <div id="history"></div>
 </div>
 
+<div id="compare-overlay" class="compare-overlay"></div>
+
 <div class="card">
   <h2>Event Log</h2>
+  <div class="event-controls">
+    <input type="text" id="event-search" placeholder="Search events...">
+    <div class="event-filters">
+      <button class="ev-chip active" data-cat="build" onclick="toggleFilter('build')">build</button>
+      <button class="ev-chip active" data-cat="phase" onclick="toggleFilter('phase')">phase</button>
+      <button class="ev-chip active" data-cat="heal" onclick="toggleFilter('heal')">heal</button>
+      <button class="ev-chip" data-cat="debug" onclick="toggleFilter('debug')">debug</button>
+      <button class="ev-chip" data-cat="group" id="ev-group-toggle" onclick="toggleGrouping()">group</button>
+    </div>
+  </div>
   <div id="event-log-entries"></div>
 </div>
 
 <script>
-const WORKER_URL='https://casehub-ci-dashboard.casehub.workers.dev/t/casehub-all';
-const POLL_MS=30000;
+const WORKER_URL=new URLSearchParams(location.search).get('worker')||window.location.origin;
+const POLL_ACTIVE_MS=5000;
+const POLL_IDLE_MS=60000;
+function pollInterval(){const c=window._data?.current;return(c?.started&&!c?.conclusion)?POLL_ACTIVE_MS:POLL_IDLE_MS;}
+let _pollTimer=null;function reschedule(){clearInterval(_pollTimer);_pollTimer=setInterval(refresh,pollInterval());}
+function esc(s){return s==null?'':String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function fmt(s){if(!s&&s!==0)return'—';if(s<60)return s+'s';const m=Math.floor(s/60),r=s%60;if(m<60)return r>0?m+'m'+r+'s':m+'m';return Math.floor(m/60)+'h'+(m%60)+'m';}
 function ago(t){return t?fmt(Math.floor((Date.now()-new Date(t).getTime())/1000)):'';}
 function fmtLoc(n){if(!n)return'';if(n>=1000000)return(n/1000000).toFixed(1)+'M';if(n>=1000)return(n/1000).toFixed(1)+'k';return n+'';}
@@ -232,16 +458,277 @@ function locSummary(phases){
 }
 function shortDate(iso){if(!iso)return'?';const d=new Date(iso);return d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');}
 
-// ── Event log ─────────────────────────────────────────────────────
-const eventLog=[];
-function logEvent(msg,cls=''){
-  const now=new Date();
-  const time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
-  eventLog.unshift({time,msg,cls});
-  if(eventLog.length>100)eventLog.length=100;
-  const el=document.getElementById('event-log-entries');
-  if(el)el.innerHTML=eventLog.map(e=>`<div><span class="ev-time">${e.time}</span> <span class="${e.cls||''}">${e.msg}</span></div>`).join('');
+// ── Event store ──────────────────────────────────────────────
+const eventStore = [];
+const EVENT_MAX = 200;
+let lastEventTs = Date.now() - 3600000;
+
+const EVENT_ICONS = { build: '●', phase: '●', heal: '▲', debug: '○' };
+const EVENT_COLORS = {
+  'build.started': 'var(--blue)', 'build.success': 'var(--green)',
+  'build.failure': 'var(--red)', 'build.cancelled': 'var(--dim)',
+  'phase.started': 'var(--blue)', 'phase.success': 'var(--green)',
+  'phase.failure': 'var(--red)',
+  'heal.retry': 'var(--yellow)', 'heal.resume': 'var(--yellow)',
+  'debug': 'var(--dim)'
+};
+
+function categorize(type) {
+  if (type.startsWith('build.')) return 'build';
+  if (type.startsWith('phase.')) return 'phase';
+  if (type.startsWith('heal.')) return 'heal';
+  return 'debug';
 }
+
+function formatEventMsg(ev) {
+  if (ev.category === 'debug') return esc(ev.msg || '');
+  const parts = [];
+  if (ev.phase) parts.push(esc(ev.phase));
+  if (ev.run_id) parts.push('Run #' + esc(ev.run_id));
+  if (ev.commit) parts.push(esc(ev.commit.slice(0, 7)));
+  if (ev.duration_s != null) parts.push(fmt(ev.duration_s));
+  if (ev.tests_run != null) parts.push(ev.tests_run + ' tests');
+  if (ev.tests_failed) parts.push(ev.tests_failed + ' fail');
+  if (ev.resume_from) parts.push('resume from ' + esc(ev.resume_from));
+  const mode = ev.build_mode || ev.test_mode;
+  if (mode && mode !== 'full') parts.push(esc(mode));
+  return parts.join(' · ');
+}
+
+function eventHasDetail(ev) {
+  return ev.category === 'heal' ||
+    (ev.type === 'phase.failure' && (ev.tests_failed || ev.error_class)) ||
+    (ev.type === 'build.failure');
+}
+
+function eventDetail(ev) {
+  const lines = [];
+  if (ev.error_class) lines.push('Class: ' + esc(ev.error_class));
+  if (ev.error) lines.push('Error: ' + esc(ev.error));
+  if (ev.remedy) lines.push('Remedy: ' + esc(ev.remedy));
+  if (ev.outcome) lines.push('Outcome: ' + esc(ev.outcome));
+  if (ev.failed_modules) lines.push('Failed: ' + esc(Array.isArray(ev.failed_modules) ? ev.failed_modules.join(', ') : ev.failed_modules));
+  if (ev.tests_failed && !ev.error_class) lines.push(ev.tests_failed + ' test failure(s)');
+  return lines;
+}
+
+function addEvent(ev) {
+  eventStore.unshift(ev);
+  if (eventStore.length > EVENT_MAX) eventStore.length = EVENT_MAX;
+}
+
+function logEvent(msg, cls) {
+  addEvent({
+    ts: Date.now(), type: 'debug', category: 'debug',
+    msg: msg, detail: null, status: null
+  });
+  renderEvents();
+}
+
+function ingestServerEvents(events) {
+  if (!events || !events.length) return;
+  events.forEach(ev => {
+    if (ev.ts <= lastEventTs) return;
+    const category = categorize(ev.type);
+    addEvent({
+      ts: ev.ts, type: ev.type, category: category,
+      msg: null, detail: ev, status: ev.type.split('.').pop(),
+      phase: ev.phase, run_id: ev.run_id, commit: ev.commit,
+      duration_s: ev.duration_s, tests_run: ev.tests_run,
+      tests_failed: ev.tests_failed, resume_from: ev.resume_from,
+      build_mode: ev.build_mode || ev.test_mode, error_class: ev.error_class,
+      error: ev.error, remedy: ev.remedy, outcome: ev.outcome,
+      failed_modules: ev.failed_modules
+    });
+  });
+  const maxTs = Math.max(...events.map(e => e.ts));
+  if (maxTs > lastEventTs) lastEventTs = maxTs;
+  eventStore.sort((a, b) => b.ts - a.ts);
+  if (eventStore.length > EVENT_MAX) eventStore.length = EVENT_MAX;
+}
+
+// ── Event filters ────────────────────────────────────────────
+let activeFilters = { build: true, phase: true, heal: true, debug: false };
+let groupByRun = false;
+let searchText = '';
+let searchTimer = null;
+
+function loadFilters() {
+  try {
+    const saved = localStorage.getItem('overunity-event-filters');
+    if (saved) activeFilters = JSON.parse(saved);
+  } catch (e) {}
+  try {
+    const savedGroup = localStorage.getItem('overunity-event-group');
+    if (savedGroup !== null) groupByRun = savedGroup === 'true';
+  } catch (e) {}
+  document.querySelectorAll('.ev-chip[data-cat]').forEach(chip => {
+    if (chip.dataset.cat === 'group') chip.classList.toggle('active', groupByRun);
+    else chip.classList.toggle('active', !!activeFilters[chip.dataset.cat]);
+  });
+}
+
+function saveFilters() {
+  try {
+    localStorage.setItem('overunity-event-filters', JSON.stringify(activeFilters));
+    localStorage.setItem('overunity-event-group', String(groupByRun));
+  } catch (e) {}
+}
+
+function toggleGrouping() {
+  groupByRun = !groupByRun;
+  saveFilters();
+  const chip = document.getElementById('ev-group-toggle');
+  if (chip) chip.classList.toggle('active', groupByRun);
+  renderEvents();
+}
+
+function toggleFilter(cat) {
+  activeFilters[cat] = !activeFilters[cat];
+  saveFilters();
+  const chip = document.querySelector('.ev-chip[data-cat="' + cat + '"]');
+  if (chip) chip.classList.toggle('active', activeFilters[cat]);
+  renderEvents();
+}
+
+function filterVisible() {
+  const lowerSearch = searchText.toLowerCase();
+  return eventStore.filter(ev => {
+    if (!activeFilters[ev.category]) return false;
+    if (lowerSearch) {
+      const text = (formatEventMsg(ev) + ' ' + (ev.msg || '')).toLowerCase();
+      if (!text.includes(lowerSearch)) return false;
+    }
+    return true;
+  });
+}
+
+function renderEventRow(ev, i) {
+  const time = new Date(ev.ts);
+  const ts = String(time.getHours()).padStart(2, '0') + ':' +
+    String(time.getMinutes()).padStart(2, '0') + ':' +
+    String(time.getSeconds()).padStart(2, '0');
+  const color = EVENT_COLORS[ev.type] || EVENT_COLORS[ev.category] || 'var(--muted)';
+  const icon = EVENT_ICONS[ev.category] || '·';
+  const msg = ev.msg || formatEventMsg(ev);
+  const hasDetail = eventHasDetail(ev);
+  const detailId = 'evd-' + i;
+
+  let html = '<div class="ev-row' + (hasDetail ? ' expandable' : '') + '"' +
+    (hasDetail ? ' onclick="toggleEvDetail(\'' + detailId + '\')"' : '') + '>' +
+    '<span class="ev-icon" style="color:' + color + '">' + icon + '</span>' +
+    '<span class="ev-ts">' + ts + '</span>' +
+    '<span class="ev-type" style="color:' + color + '">' + esc(ev.type) + '</span>' +
+    '<span class="ev-msg">' + msg + '</span>' +
+    '</div>';
+
+  if (hasDetail) {
+    const lines = eventDetail(ev);
+    html += '<div class="ev-detail" id="' + detailId + '">' +
+      lines.map(l => '<div>' + l + '</div>').join('') + '</div>';
+  }
+  return html;
+}
+
+function runStatus(events) {
+  for (const ev of events) {
+    if (ev.type === 'build.success') return 'success';
+    if (ev.type === 'build.failure') return 'failure';
+    if (ev.type === 'build.cancelled') return 'cancelled';
+  }
+  return 'in_progress';
+}
+
+function renderGrouped(visible) {
+  const groups = new Map();
+  const ungrouped = [];
+  visible.forEach(ev => {
+    if (ev.run_id) {
+      if (!groups.has(ev.run_id)) groups.set(ev.run_id, []);
+      groups.get(ev.run_id).push(ev);
+    } else {
+      ungrouped.push(ev);
+    }
+  });
+
+  let html = '';
+  let idx = 0;
+
+  for (const [runId, events] of groups) {
+    const status = runStatus(events);
+    const startEv = events.find(e => e.type === 'build.started');
+    const endEv = events.find(e => e.type === 'build.success' || e.type === 'build.failure');
+    const dur = endEv && endEv.duration_s != null ? fmt(endEv.duration_s) : (startEv ? ago(startEv.ts) : '');
+    const commit = (startEv || events[0]).commit;
+    const mode = (startEv || events[0]).build_mode;
+    const isActive = status === 'in_progress';
+    const gid = 'evg-' + runId;
+
+    html += '<div class="ev-group">' +
+      '<div class="ev-group-header" onclick="toggleEvGroup(\'' + gid + '\')">' +
+      '<span class="ev-gdot ' + status + '"></span>' +
+      '<span>Run #' + esc(runId) + '</span>' +
+      (commit ? '<span class="ev-gtag">' + esc(commit.slice(0, 7)) + '</span>' : '') +
+      '<span class="ev-gtag">' + events.length + ' events</span>' +
+      (dur ? '<span class="ev-gtag">' + dur + '</span>' : '') +
+      (mode && mode !== 'full' ? '<span class="ev-gtag">' + esc(mode) + '</span>' : '') +
+      '<span class="ev-gexpand' + (isActive ? ' open' : '') + '" id="evgx-' + runId + '">▸</span>' +
+      '</div>' +
+      '<div class="ev-group-body' + (isActive ? ' open' : '') + '" id="' + gid + '">' +
+      events.map(ev => renderEventRow(ev, idx++)).join('') +
+      '</div></div>';
+  }
+
+  if (ungrouped.length) {
+    html += ungrouped.map(ev => renderEventRow(ev, idx++)).join('');
+  }
+
+  return html;
+}
+
+function renderEvents() {
+  const el = document.getElementById('event-log-entries');
+  if (!el) return;
+  const visible = filterVisible();
+
+  if (!visible.length) {
+    el.innerHTML = '<div class="ev-empty">No events match filters</div>';
+    return;
+  }
+
+  if (groupByRun) {
+    el.innerHTML = renderGrouped(visible);
+  } else {
+    let idx = 0;
+    el.innerHTML = visible.map(ev => renderEventRow(ev, idx++)).join('');
+  }
+}
+
+function toggleEvDetail(id) {
+  var el = document.getElementById(id);
+  if (el) el.classList.toggle('open');
+}
+
+function toggleEvGroup(id) {
+  var el = document.getElementById(id);
+  var arrow = document.getElementById(id.replace('evg-', 'evgx-'));
+  if (el) el.classList.toggle('open');
+  if (arrow) arrow.classList.toggle('open');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadFilters();
+  const searchInput = document.getElementById('event-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchText = searchInput.value.trim();
+        renderEvents();
+      }, 200);
+    });
+  }
+});
 
 async function timedFetch(url){
   const start=performance.now();
@@ -265,24 +752,116 @@ function detectTransitions(phases){
   });
 }
 
-// ── SVG helpers ───────────────────────────────────────────────────
-function svgEl(tag,a={}){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(a))e.setAttribute(k,v);return e;}
+// ── uPlot chart system ───────────────────────────────────────
+const chartInstances = [];
+const CHART_THEME = {
+  axes: { stroke: '#484f58', grid: '#1c2128', font: '9px SF Mono,Cascadia Code,Fira Code,monospace' }
+};
 
-function lineChart(el,data,opts={}){
-  const{w=300,h=70,color='#3b82f6',fill=false,dotColors=false,yLabel=''}=opts;
-  if(!data.length)return;
-  const p={t:6,r:6,b:14,l:6},cw=w-p.l-p.r,ch=h-p.t-p.b;
-  const maxY=Math.max(...data.map(d=>d.y),1);
-  const sx=i=>p.l+(i/Math.max(data.length-1,1))*cw;
-  const sy=d=>p.t+ch-(d.y/maxY)*ch;
-  const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`});
-  const pts=data.map((d,i)=>`${sx(i)},${sy(d)}`);
-  if(fill)svg.appendChild(svgEl('polygon',{points:`${sx(0)},${p.t+ch} ${pts.join(' ')} ${sx(data.length-1)},${p.t+ch}`,fill:color,opacity:'0.12'}));
-  svg.appendChild(svgEl('polyline',{points:pts.join(' '),fill:'none',stroke:color,'stroke-width':'1.5','stroke-linejoin':'round'}));
-  data.forEach((d,i)=>svg.appendChild(svgEl('circle',{cx:sx(i),cy:sy(d),r:'2',fill:dotColors?(d.color||color):color})));
-  if(yLabel){const t=svgEl('text',{x:p.l,y:h-1,fill:'#484f58','font-size':'7','font-family':'monospace'});t.textContent=yLabel;svg.appendChild(t);}
-  el.innerHTML='';el.appendChild(svg);
+function createChart(container, runs, opts) {
+  if (!runs.length) return null;
+  const timestamps = runs.map(r => Math.floor(new Date(r.started).getTime() / 1000));
+  const values = runs.map(opts.valueFn);
+  const runIds = runs.map(r => r.run_id);
+  const fillColors = opts.dotColorFn ? runs.map((r, i) => opts.dotColorFn(r, values[i])) : null;
+
+  const uOpts = {
+    width: container.clientWidth || 280,
+    height: 120,
+    cursor: { drag: { x: true, y: false }, points: { size: 6, fill: opts.color } },
+    scales: { x: { time: true }, y: { range: (u, min, max) => [0, Math.max(max * 1.1, 1)] } },
+    axes: [
+      { stroke: CHART_THEME.axes.stroke, grid: { stroke: CHART_THEME.axes.grid, width: 1 },
+        font: CHART_THEME.axes.font, ticks: { stroke: CHART_THEME.axes.grid, width: 1 },
+        gap: 4, size: 28 },
+      { stroke: CHART_THEME.axes.stroke, grid: { stroke: CHART_THEME.axes.grid, width: 1 },
+        font: CHART_THEME.axes.font, ticks: { stroke: CHART_THEME.axes.grid, width: 1 },
+        gap: 4, size: 40,
+        values: (u, vals) => vals.map(v => opts.yFormat ? opts.yFormat(v) : String(Math.round(v))) }
+    ],
+    series: [
+      {},
+      {
+        stroke: opts.color, width: 1.5,
+        fill: opts.color + '1a',
+        points: {
+          size: 4,
+          stroke: 'transparent',
+          fill: fillColors
+            ? (u, seriesIdx, idx0, idx1) => fillColors[idx0]
+            : opts.color
+        }
+      }
+    ],
+    hooks: {
+      setCursor: [(u) => {
+        const idx = u.cursor.idx;
+        const tt = document.getElementById('chart-tooltip');
+        if (idx == null || idx < 0 || idx >= runs.length) {
+          tt.style.display = 'none';
+          return;
+        }
+        const r = runs[idx];
+        const val = values[idx];
+        const left = u.rect.left + u.valToPos(timestamps[idx], 'x');
+        const top = u.rect.top + u.valToPos(val, 'y');
+        tt.innerHTML =
+          '<div class="ct-label">Run #' + esc(r.run_id) + ' · ' + esc((r.commit || '').slice(0, 7)) + '</div>' +
+          '<div class="ct-value" style="color:' + (opts.dotColorFn ? opts.dotColorFn(r, val) : opts.color) + '">' + esc(opts.tooltipFormat ? opts.tooltipFormat(val) : val) + '</div>' +
+          '<div class="ct-meta">' + ((r.build_mode||r.test_mode) && (r.build_mode||r.test_mode) !== 'full' ? esc(r.build_mode||r.test_mode) + ' · ' : '') + fmt(r.duration_s) + '</div>';
+        tt.style.display = 'block';
+        tt.style.left = Math.min(left + 10, window.innerWidth - 180) + 'px';
+        tt.style.top = (top - 60 + window.scrollY) + 'px';
+      }]
+    }
+  };
+
+  container.innerHTML = '';
+  const inst = new uPlot(uOpts, [timestamps, values], container);
+  inst._runs = runs;
+  inst._runIds = runIds;
+
+  container.addEventListener('click', (e) => {
+    const idx = inst.cursor.idx;
+    if (idx == null || idx < 0 || idx >= runs.length) return;
+    const runId = runIds[idx];
+    const histIdx = (window._orderedHistory || []).findIndex(h => h && h.run_id === runId);
+    if (histIdx >= 0) {
+      toggleHist(histIdx);
+      const el = document.getElementById('hd-' + histIdx);
+      if (el) el.closest('.history-item')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+  chartInstances.push({ inst, container });
+  return inst;
 }
+
+function destroyCharts() {
+  chartInstances.forEach(c => { try { c.inst.destroy(); } catch(e) {} });
+  chartInstances.length = 0;
+  document.getElementById('chart-tooltip').style.display = 'none';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (typeof ResizeObserver !== 'undefined') {
+    const chartsEl = document.getElementById('charts');
+    if (chartsEl) {
+      new ResizeObserver(() => {
+        chartInstances.forEach(c => {
+          const w = c.container.clientWidth;
+          if (w > 0 && Math.abs(w - c.inst.width) > 10) {
+            c.inst.setSize({ width: w, height: 120 });
+          }
+        });
+      }).observe(chartsEl);
+    }
+  }
+});
+
+document.addEventListener('mouseleave', () => {
+  document.getElementById('chart-tooltip').style.display = 'none';
+}, true);
 
 // ── Pipeline renderer ─────────────────────────────────────────────
 function findPhaseLevel(name){
@@ -296,11 +875,33 @@ function findPhaseLevel(name){
     });
   });
 }
+function highestActiveLevel(phases){
+  if(!window._pipeline||!phases)return -1;
+  const m={};phases.forEach(p=>m[p.name]=p);
+  let highest=-1;
+  window._pipeline.levels.forEach((lv,i)=>{
+    const names=[];
+    if(lv.base)names.push(lv.base);
+    (lv.stacks||[]).forEach(s=>{
+      const nm=lv.names||{};
+      if(Array.isArray(s))s.forEach(n=>names.push(nm[n]||n));
+      else names.push(s.name||(s.repos&&s.repos[0]));
+    });
+    if(names.some(n=>{const ph=m[n];return ph&&(ph.status==='in_progress'||ph.status==='success'||ph.status==='failure'||ph.status==='testing');}))highest=i;
+  });
+  return highest;
+}
 function phaseBox(p,clickFn,run){
   if(!p){console.warn('Phase not found in API data');return'<div class="phase pending"><div class="name">?</div></div>';}
   const ctx=run||window._currentRun;
   const isResumed=ctx&&ctx.resume_from;
   let displayStatus=p.status;
+  if(ctx&&ctx.conclusion&&(displayStatus==='in_progress'||displayStatus==='pending'))displayStatus='success';
+  if(!ctx?.conclusion&&window._pipeline&&(displayStatus==='pending'||displayStatus==='in_progress')){
+    const myLevel=findPhaseLevel(p.name);
+    const activeLevel=highestActiveLevel(ctx?.phases||[]);
+    if(myLevel>=0&&activeLevel>myLevel&&displayStatus==='pending')displayStatus='success';
+  }
   if(isResumed&&window._pipeline){
     const resumeLevelIdx=window._pipeline.levels.findIndex(lv=>lv.id===ctx.resume_from);
     const phaseLevelIdx=findPhaseLevel(p.name);
@@ -308,7 +909,9 @@ function phaseBox(p,clickFn,run){
     if(beforeResume&&(p.status==='pending'||p.status==='success'))displayStatus='verified';
   }
   if(isResumed&&p.status==='success'&&p.cached)displayStatus='verified';
+  const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
+  if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':'failure';
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
   if(p.tests_run!=null)parts.push(p.tests_run+' tests');
@@ -318,13 +921,23 @@ function phaseBox(p,clickFn,run){
   const locStr=loc?fmtLoc(loc.total):'';
   const sh=p.self_healing,healed=sh&&(sh.corrupt_jars_deleted||sh.corrupt_jandex_deleted||sh.retries);
   const label='';
-  return`<div class="phase ${displayStatus}" ${clickFn?`onclick="${clickFn}('${p.name}')"`:''}>`+
+  const testingExtra=isTesting?(
+    (p.compiled_duration_s!=null?`<div class="info" style="color:var(--muted)">compiled: ${fmt(p.compiled_duration_s)}</div>`:'')+
+    (p.test_duration_s!=null?`<div class="info">testing: ${fmt(p.test_duration_s)}</div>`:'')+
+    (p.tests_run>0?`<div class="test-progress" style="width:${p.tests_failed>0?Math.round((1-p.tests_failed/p.tests_run)*100):100}%;background:${p.tests_failed>0?'#ef4444':'#22c55e'}"></div>`:'')
+  ):'';
+  const testingClass=isTesting&&p.tests_run>0?' has-results':'';
+  return`<div class="phase ${displayStatus}${testingClass}" ${clickFn?`onclick="${clickFn}('${p.name}')"`:''}>`+
     `<div class="name">${p.name}</div>`+
     `<div class="info">${label||dur||'—'}</div>`+
     (parts.length?`<div class="info">${parts.join(' · ')}</div>`:'')+
     (locStr?`<div class="info loc-info">${locStr}</div>`:'')+
-    (p.status==='failure'&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
-     p.status==='failure'&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:'')+
+    testingExtra+
+    (p.test_status?`<div class="info" style="color:${p.test_status==='success'?'var(--green)':'var(--red)'}">test: ${p.test_status}${p.test_duration_s!=null?' '+fmt(p.test_duration_s):''}</div>`:'')+
+    (p.test_status==='failure'&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
+     p.test_status==='failure'&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:
+     p.status==='failure'&&!p.test_status&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
+     p.status==='failure'&&!p.test_status&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:'')+
     (p.status==='failure'&&p.timeouts?`<div class="fail-detail">⏱ timeout</div>`:'')+
     (healed?`<div class="info" style="color:var(--yellow)">🔧</div>`:'')+
     `</div>`;
@@ -416,12 +1029,421 @@ function renderCurrent(cur,hist){
     `<span style="color:var(--muted)">${cur.commit||''}</span>`+
     `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`+
     (fail?'<span class="badge failed">FAILED</span>':'')+
-    (cur.test_mode&&cur.test_mode!=='run'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${cur.test_mode==='skip'?'compile only':cur.test_mode}</span>`:'')+
+    ((cur.build_mode||cur.test_mode)&&(cur.build_mode||cur.test_mode)!=='full'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${(cur.build_mode||cur.test_mode)==='compile'?'compile only':(cur.build_mode||cur.test_mode)}</span>`:'')+
     (cur.resume_from?`<span class="badge resume">resumed from ${cur.resume_from}</span>`:'')+
     (cur.retry_count>0?`<span class="badge retry">retry #${cur.retry_count}</span>`:'')+
     `</div>`+locSummary(cur.phases)+`<div id="cur-pipe"></div><div id="active-detail" class="detail-panel"></div></div>`;
   renderPipe(cur.phases,'cur-pipe','showDetail',cur);
   if(_detailName){const saved=_detailName;_detailName=null;showDetail(saved);}
+}
+
+// ── Heal effectiveness panel ─────────────────────────────────────
+function aggregateHealStats(healStatsResp, hist) {
+  const byClass = {};
+  let totalHealed = 0, totalFailed = 0, totalUnknown = 0;
+  let repairMsSum = 0, repairMsCount = 0;
+
+  for (const build of (hist || [])) {
+    if (build.failure_class === 'unknown') totalUnknown++;
+    for (const phase of (build.phases || [])) {
+      const events = phase.heal_events || [];
+      if (events.length > 0) {
+        for (const evt of events) {
+          const cls = evt.error_class;
+          if (!byClass[cls]) byClass[cls] = { total: 0, succeeded: 0 };
+          byClass[cls].total++;
+          if (evt.retry_outcome === 'success') { byClass[cls].succeeded++; totalHealed++; }
+          else { totalFailed++; }
+          if (evt.repair_ms != null) { repairMsSum += evt.repair_ms; repairMsCount++; }
+        }
+      } else {
+        const sh = phase.self_healing;
+        if (sh && sh.result) {
+          for (const cls of (sh.classes || [])) {
+            if (!byClass[cls]) byClass[cls] = { total: 0, succeeded: 0 };
+            byClass[cls].total++;
+            if (sh.result === 'success') { byClass[cls].succeeded++; totalHealed++; }
+            else { totalFailed++; }
+          }
+        }
+      }
+    }
+  }
+
+  if (healStatsResp && Array.isArray(healStatsResp)) {
+    const tursoByClass = {};
+    let tHealed = 0, tFailed = 0;
+    for (const r of healStatsResp) {
+      tursoByClass[r.error_class] = { total: r.total, succeeded: r.repaired };
+      tHealed += r.repaired; tFailed += r.total - r.repaired;
+    }
+    return { byClass: tursoByClass, totalHealed: tHealed, totalFailed: tFailed, totalUnknown, meanRepairMs: repairMsCount > 0 ? Math.round(repairMsSum / repairMsCount) : null };
+  }
+
+  return { byClass, totalHealed, totalFailed, totalUnknown, meanRepairMs: repairMsCount > 0 ? Math.round(repairMsSum / repairMsCount) : null };
+}
+
+function drawDonut(healed, failed, unknown) {
+  const total = healed + failed + unknown;
+  if (total === 0) return '';
+  const r = 54, cx = 64, cy = 64, inner = 36;
+  const segments = [
+    { val: healed, color: 'var(--green)' },
+    { val: failed, color: 'var(--red)' },
+    { val: unknown, color: 'var(--dim)' }
+  ].filter(s => s.val > 0);
+
+  let paths = '', angle = -Math.PI / 2;
+  for (const seg of segments) {
+    const sweep = (seg.val / total) * Math.PI * 2;
+    const large = sweep > Math.PI ? 1 : 0;
+    const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(angle + sweep), y2 = cy + r * Math.sin(angle + sweep);
+    const ix1 = cx + inner * Math.cos(angle + sweep), iy1 = cy + inner * Math.sin(angle + sweep);
+    const ix2 = cx + inner * Math.cos(angle), iy2 = cy + inner * Math.sin(angle);
+    if (segments.length === 1) {
+      paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${seg.color}"/><circle cx="${cx}" cy="${cy}" r="${inner}" fill="var(--surface)"/>`;
+    } else {
+      paths += `<path d="M${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} L${ix1},${iy1} A${inner},${inner} 0 ${large} 0 ${ix2},${iy2} Z" fill="${seg.color}"/>`;
+    }
+    angle += sweep;
+  }
+  const rate = healed + failed > 0 ? Math.round(healed / (healed + failed) * 100) : 0;
+  return `<svg viewBox="0 0 128 128" width="128" height="128">${paths}<text x="${cx}" y="${cy - 4}" text-anchor="middle" fill="var(--text)" font-size="22" font-weight="700" font-family="inherit">${rate}%</text><text x="${cx}" y="${cy + 12}" text-anchor="middle" fill="var(--muted)" font-size="8" font-family="inherit">healed</text></svg>`;
+}
+
+function renderHealPanel(healStatsResp, hist) {
+  const panel = document.getElementById('heal-panel');
+  const el = document.getElementById('heal-content');
+  const stats = aggregateHealStats(healStatsResp, hist);
+  const { byClass, totalHealed, totalFailed, totalUnknown, meanRepairMs } = stats;
+
+  if (totalHealed + totalFailed === 0) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+
+  const warnings = [];
+  if (healStatsResp && Array.isArray(healStatsResp)) {
+    for (const r of healStatsResp) {
+      if (r.warning) warnings.push({ error_class: r.error_class, repair_rate: r.repair_rate, ...r.warning });
+    }
+  } else {
+    for (const [cls, data] of Object.entries(byClass)) {
+      const rate = data.total > 0 ? data.succeeded / data.total : 1;
+      if (rate < 0.7) warnings.push({ error_class: cls, repair_rate: rate, trigger: 'rate', suggestion: null });
+    }
+  }
+
+  let bannerHtml = '';
+  if (warnings.length > 0) {
+    const isConsec = warnings.some(w => w.trigger === 'consecutive');
+    bannerHtml = `<div class="heal-warn-banner${isConsec ? ' consec' : ''}">`;
+    for (const w of warnings) {
+      const pct = w.repair_rate != null ? Math.round(w.repair_rate * 100) : '?';
+      const trigLabel = w.trigger === 'consecutive' ? 'consecutive failures' : `${pct}% (threshold: 70%)`;
+      const suggestion = w.suggestion ? ` — ${esc(w.suggestion)}` : '';
+      bannerHtml += `<div class="heal-warn-item"><span class="heal-warn-icon">⚠</span><span><strong>${esc(w.error_class)}</strong> healing: ${trigLabel}${suggestion}</span></div>`;
+    }
+    bannerHtml += '</div>';
+  }
+
+  const warningSet = new Set(warnings.map(w => w.error_class));
+  const warningMap = Object.fromEntries(warnings.map(w => [w.error_class, w]));
+
+  const dailyByClass = {};
+  if (healStatsResp && Array.isArray(healStatsResp)) {
+    for (const r of healStatsResp) {
+      if (r.daily && r.daily.length > 0) dailyByClass[r.error_class] = r.daily;
+    }
+  }
+
+  const sorted = Object.entries(byClass).sort((a, b) => b[1].total - a[1].total);
+  const maxCount = sorted.length > 0 ? sorted[0][1].total : 1;
+
+  let barsHtml = '';
+  for (const [cls, data] of sorted) {
+    const pct = data.total > 0 ? Math.round(data.succeeded / data.total * 100) : 0;
+    const barW = Math.round(data.total / maxCount * 100);
+    const barColor = pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--yellow)' : 'var(--red)';
+    let badge = '';
+    if (warningSet.has(cls)) {
+      const w = warningMap[cls];
+      const badgeCls = w.trigger === 'consecutive' ? 'consec' : 'rate';
+      badge = ` <span class="heal-warn-badge ${badgeCls}">⚠ ${pct}%</span>`;
+    }
+    const daily = dailyByClass[cls] || [];
+    let sparkHtml = '';
+    if (daily.length >= 2) {
+      const recent = daily[daily.length - 1].repair_rate;
+      const prev = daily[0].repair_rate;
+      const delta = recent - prev;
+      const arrow = delta > 0.05 ? '↑' : delta < -0.05 ? '↓' : '→';
+      const trendCls = delta > 0.05 ? 'up' : delta < -0.05 ? 'down' : 'flat';
+      sparkHtml = `<canvas class="heal-sparkline" data-class="${esc(cls)}" width="40" height="14"></canvas><span class="heal-trend"><span class="${trendCls}">${arrow}</span></span>`;
+    }
+    barsHtml += `<div class="heal-bar-row"><span class="heal-bar-label">${esc(cls)}</span><div class="heal-bar-track"><div class="heal-bar-fill" style="width:${barW}%;background:${barColor}"></div></div><span class="heal-bar-value">${data.total} · ${pct}%</span>${badge}${sparkHtml}</div>`;
+  }
+
+  el.innerHTML =
+    bannerHtml +
+    '<div class="heal-panel">' +
+      '<div class="heal-donut">' +
+        drawDonut(totalHealed, totalFailed, totalUnknown) +
+        '<div class="heal-legend">' +
+          `<span class="hl-healed">${totalHealed} healed</span>` +
+          `<span class="hl-failed">${totalFailed} failed</span>` +
+          (totalUnknown > 0 ? `<span class="hl-unknown">${totalUnknown} unknown</span>` : '') +
+        '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div class="heal-bars">' + barsHtml + '</div>' +
+        '<div class="heal-stats">' +
+          `<div class="stat"><div class="value">${totalHealed + totalFailed}</div><div class="label">Total heals</div></div>` +
+          `<div class="stat"><div class="value">${meanRepairMs != null ? meanRepairMs + 'ms' : '—'}</div><div class="label">Mean repair</div></div>` +
+          `<div class="stat"><div class="value${totalUnknown > 0 ? ' yellow' : ''}">${totalUnknown}</div><div class="label">Undiagnosed</div></div>` +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+  for (const canvas of el.querySelectorAll('.heal-sparkline')) {
+    const cls = canvas.dataset.class;
+    const daily = dailyByClass[cls];
+    if (daily) {
+      const rates = daily.map(d => d.repair_rate);
+      const lastRate = rates[rates.length - 1];
+      const sparkColor = lastRate >= 0.7 ? 'var(--green)' : lastRate >= 0.5 ? 'var(--yellow)' : 'var(--red)';
+      drawSparkline(canvas, rates, sparkColor);
+    }
+  }
+}
+
+function drawSparkline(canvas, values, color) {
+  if (!canvas || values.length < 2) return;
+  const ctx = canvas.getContext('2d');
+  const mn = Math.min(...values) - 0.05, mx = Math.max(...values) + 0.05;
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.beginPath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  values.forEach((v, i) => {
+    const x = (i / (values.length - 1)) * w;
+    const y = h - ((v - mn) / (mx - mn)) * h;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+// ── Health gauge ─────────────────────────────────────────────────
+let healthWindow = 7;
+function renderHealthGauge(data) {
+  const card = document.getElementById('health-gauge-card');
+  const el = document.getElementById('health-gauge');
+  if (!data || data.score === null || data.score === undefined) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const score = data.score;
+  const th = data.thresholds || { green: 80, yellow: 60 };
+  const color = score >= th.green ? 'var(--green)' : score >= th.yellow ? 'var(--yellow)' : 'var(--red)';
+
+  const r = 60, cx = 70, cy = 70, sw = 8;
+  const startAngle = 135, endAngle = 405;
+  const range = endAngle - startAngle;
+  const scoreAngle = startAngle + (score / 100) * range;
+  function polarToCartesian(angle) {
+    const rad = (angle - 90) * Math.PI / 180;
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  }
+  function describeArc(start, end) {
+    const s = polarToCartesian(start), e = polarToCartesian(end);
+    const large = end - start > 180 ? 1 : 0;
+    return 'M '+s.x+' '+s.y+' A '+r+' '+r+' 0 '+large+' 1 '+e.x+' '+e.y;
+  }
+  const bgArc = describeArc(startAngle, endAngle);
+  const fgArc = score > 0 ? describeArc(startAngle, scoreAngle) : '';
+
+  let trendHtml = '';
+  const daily = data.daily || [];
+  if (daily.length >= 5) {
+    trendHtml = '<div class="health-sparkline"><canvas id="health-spark" width="80" height="20"></canvas></div>';
+  } else if (daily.length >= 2) {
+    const recent = daily.slice(-1)[0]?.score ?? score;
+    const prev = daily[0]?.score ?? score;
+    const delta = recent - prev;
+    const arrow = delta > 0 ? '▲' : delta < 0 ? '▼' : '→';
+    const cls = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+    trendHtml = '<div class="health-trend"><span class="'+cls+'">'+arrow+' '+(delta>0?'+':'')+delta+'</span></div>';
+  }
+
+  const c = data.components || {};
+  const compHtml = ['pass_rate','heal_effectiveness','time_stability','flaky_rate'].map(k => {
+    const val = c[k];
+    if (val === undefined || val === null) return '';
+    const label = k==='pass_rate'?'pass':k==='heal_effectiveness'?'heal':k==='time_stability'?'stable':'flaky';
+    const display = k==='flaky_rate'?(val*100).toFixed(1)+'%':(val*100).toFixed(0)+'%';
+    return '<div class="health-comp"><div class="hc-val">'+display+'</div><div class="hc-label">'+label+'</div></div>';
+  }).join('');
+
+  el.innerHTML = '<div class="health-gauge">'+
+    '<div class="health-arc">'+
+      '<svg width="140" height="120" viewBox="0 0 140 120">'+
+        '<path d="'+bgArc+'" fill="none" stroke="var(--border)" stroke-width="'+sw+'" stroke-linecap="round"/>'+
+        (fgArc?'<path d="'+fgArc+'" fill="none" stroke="'+color+'" stroke-width="'+sw+'" stroke-linecap="round"/>':'')+
+      '</svg>'+
+      '<div style="position:absolute;top:40px;left:0;right:0;text-align:center">'+
+        '<div class="health-score" style="color:'+color+'">'+score+'</div>'+
+        '<div class="health-label">'+healthWindow+'-day health</div>'+
+      '</div>'+
+      trendHtml+
+    '</div>'+
+    '<div class="health-components">'+compHtml+'</div>'+
+  '</div>';
+
+  if (daily.length >= 5) {
+    drawSparkline(document.getElementById('health-spark'), daily.map(d => d.score / 100), color);
+  }
+}
+
+// ── DORA Metrics ────────────────────────────────────────────────
+let doraWindow = 7;
+
+function renderDoraCard(data) {
+  const card = document.getElementById('dora-card');
+  const el = document.getElementById('dora-content');
+  if (!data || (!data.current && !data.previous)) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const c = data.current || {};
+  const p = data.previous || {};
+
+  function fmtDuration(s) {
+    if (s == null) return '—';
+    if (s >= 3600) return Math.floor(s/3600) + 'h ' + Math.round((s%3600)/60) + 'm';
+    return Math.round(s/60) + 'm';
+  }
+
+  function fmtDelta(curr, prev, inverted) {
+    if (curr == null || prev == null || prev === 0) return '<span class="neutral">—</span>';
+    const pct = Math.round(((curr - prev) / Math.abs(prev)) * 100);
+    const improved = inverted ? pct < 0 : pct > 0;
+    const cls = pct === 0 ? 'neutral' : improved ? 'up' : 'down';
+    const arrow = pct > 0 ? '▲' : pct < 0 ? '▼' : '→';
+    return '<span class="' + cls + '">' + arrow + ' ' + Math.abs(pct) + '%</span>';
+  }
+
+  const tiles = [
+    { label: 'Frequency', value: c.build_frequency != null ? c.build_frequency + '/day' : '—',
+      delta: fmtDelta(c.build_frequency, p.build_frequency, false),
+      sparkKey: 'builds', sparkColor: 'var(--blue)' },
+    { label: 'Lead Time', value: fmtDuration(c.lead_time_s),
+      delta: fmtDelta(c.lead_time_s, p.lead_time_s, true),
+      sparkKey: 'avg_duration_s', sparkColor: 'var(--purple)' },
+    { label: 'Fail Rate', value: c.failure_rate != null ? Math.round(c.failure_rate * 100) + '%' : '—',
+      delta: fmtDelta(c.failure_rate, p.failure_rate, true),
+      sparkKey: 'failures', sparkColor: 'var(--red)' },
+    { label: 'MTTR', value: fmtDuration(c.mttr_s),
+      delta: fmtDelta(c.mttr_s, p.mttr_s, true),
+      sparkKey: null, sparkColor: 'var(--yellow)' },
+  ];
+
+  el.innerHTML = '<div class="dora-metrics">' + tiles.map((t, i) =>
+    '<div class="dora-tile">' +
+      '<div class="dora-value">' + t.value + '</div>' +
+      '<div class="dora-delta">' + t.delta + '</div>' +
+      (t.sparkKey ? '<canvas class="dora-sparkline" data-idx="' + i + '" width="60" height="16"></canvas>' : '<div style="height:16px"></div>') +
+      '<div class="dora-label">' + t.label + '</div>' +
+    '</div>'
+  ).join('') + '</div>';
+
+  if (data.daily && data.daily.length >= 2) {
+    el.querySelectorAll('.dora-sparkline').forEach(canvas => {
+      const idx = parseInt(canvas.dataset.idx);
+      const key = tiles[idx].sparkKey;
+      if (key) {
+        const values = data.daily.map(d => d[key] || 0);
+        drawSparkline(canvas, values, tiles[idx].sparkColor);
+      }
+    });
+  }
+}
+
+document.getElementById('dora-7d').onclick = function() {
+  doraWindow = 7;
+  this.classList.add('active');
+  document.getElementById('dora-30d').classList.remove('active');
+  renderDoraCard(window._dora7);
+};
+document.getElementById('dora-30d').onclick = function() {
+  doraWindow = 30;
+  this.classList.add('active');
+  document.getElementById('dora-7d').classList.remove('active');
+  renderDoraCard(window._dora30);
+};
+
+// ── Flaky Tests panel ───────────────────────────────────────────
+let flakySortKey = 'flakiness_score';
+let flakySortAsc = false;
+
+function renderFlakyPanel(data) {
+  const card = document.getElementById('flaky-card');
+  const el = document.getElementById('flaky-content');
+  if (!data || !data.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  window._flakyData = data;
+
+  const sorted = [...data].sort((a, b) => {
+    const av = a[flakySortKey] ?? 0, bv = b[flakySortKey] ?? 0;
+    return flakySortAsc ? av - bv : bv - av;
+  });
+
+  function rateCls(r) { return r > 0.20 ? 'high' : r > 0.10 ? 'med' : 'low'; }
+
+  const thSort = k => `class="${flakySortKey===k?'sorted':''}" data-sort="${k}"`;
+
+  el.innerHTML =
+    '<table class="flaky-table"><thead><tr>' +
+      `<th ${thSort('flakiness_score')}>Test</th>` +
+      `<th ${thSort('flake_rate')}>Rate</th>` +
+      `<th ${thSort('flake_count')}>Count</th>` +
+      '<th>History</th>' +
+    '</tr></thead><tbody>' +
+    sorted.map(t => {
+      const shortName = (t.test_class ? t.test_class.split('.').pop() + '.' : '') +
+                        t.test_name.split('.').pop();
+      const warn = t.quarantine ? '<span class="flaky-warn">⚠</span>' : '';
+      const pct = Math.round(t.flake_rate * 100);
+      return '<tr>' +
+        `<td class="flaky-name" title="${esc(t.test_name)}">${warn}${esc(shortName)}</td>` +
+        `<td class="flaky-rate ${rateCls(t.flake_rate)}">${pct}%</td>` +
+        `<td>${t.flake_count}</td>` +
+        `<td class="flaky-history"><canvas class="flaky-spark" data-test="${esc(t.test_name)}" width="60" height="14"></canvas></td>` +
+      '</tr>';
+    }).join('') +
+    '</tbody></table>' +
+    '<div class="flaky-footer">⚠ = quarantine recommended (&gt;20% flake rate)</div>';
+
+  el.querySelectorAll('th[data-sort]').forEach(th => {
+    th.onclick = function() {
+      const key = this.dataset.sort;
+      if (flakySortKey === key) flakySortAsc = !flakySortAsc;
+      else { flakySortKey = key; flakySortAsc = false; }
+      renderFlakyPanel(window._flakyData);
+    };
+  });
+
+  for (const canvas of el.querySelectorAll('.flaky-spark')) {
+    const name = canvas.dataset.test;
+    const entry = data.find(t => t.test_name === name);
+    if (entry && entry.history && entry.history.length >= 2) {
+      drawSparkline(canvas, entry.history, 'var(--yellow)');
+    }
+  }
 }
 
 // ── Render stats + charts + history (unchanged logic) ─────────────
@@ -443,12 +1465,72 @@ function renderStats(hist){
 }
 
 function renderCharts(hist){
-  const el=document.getElementById('charts');if(!hist||hist.length<2){el.innerHTML='';return;}
-  const runs=hist.slice(0,50).reverse();
-  el.innerHTML=`<div class="chart-card"><h3>Build Duration</h3><div id="ch-dur"></div></div>`+
-    `<div class="chart-card"><h3>Test Count</h3><div id="ch-tests"></div></div>`;
-  lineChart(document.getElementById('ch-dur'),runs.map((r,i)=>({x:i,y:Math.round((r.duration_s||0)/60),color:r.conclusion==='success'?'#22c55e':'#ef4444'})),{color:'#3b82f6',dotColors:true,yLabel:'minutes'});
-  lineChart(document.getElementById('ch-tests'),runs.map((r,i)=>({x:i,y:r.total_tests||0})),{color:'#a855f7',fill:true,yLabel:'tests'});
+  const el=document.getElementById('charts');
+  if(!hist||hist.length<2){el.innerHTML='';destroyCharts();return;}
+  destroyCharts();
+  const runs=hist.filter(h=>h.conclusion==='success'||h.conclusion==='failure').slice(0,50).reverse();
+  if(runs.length<2){el.innerHTML='';return;}
+
+  el.innerHTML=
+    '<div class="chart-card"><h3>Build Duration</h3><div id="ch-dur"></div></div>'+
+    '<div class="chart-card"><h3>Test Count</h3><div id="ch-tests"></div></div>'+
+    '<div class="chart-card"><h3>Heal Rate</h3><div id="ch-heal"></div></div>'+
+    '<div class="chart-card"><h3>Flaky Tests</h3><div id="ch-flaky"></div></div>'+
+    '<div class="chart-card"><h3>Test Failures</h3><div id="ch-fail"></div></div>';
+
+  createChart(document.getElementById('ch-dur'),runs,{
+    valueFn:r=>Math.round((r.duration_s||0)/60),
+    color:'#3b82f6',
+    yFormat:v=>v+'m',
+    tooltipFormat:v=>v+' min',
+    dotColorFn:(r)=>r.conclusion==='success'?'#22c55e':'#ef4444'
+  });
+
+  createChart(document.getElementById('ch-tests'),runs,{
+    valueFn:r=>r.total_tests||0,
+    color:'#a855f7',
+    yFormat:v=>v>=1000?(v/1000).toFixed(1)+'k':String(v),
+    tooltipFormat:v=>v.toLocaleString()+' tests'
+  });
+
+  createChart(document.getElementById('ch-heal'),runs,{
+    valueFn:r=>{
+      let healed=0,total=0;
+      for(const p of (r.phases||[])){
+        const evts=p.heal_events||[];
+        if(evts.length>0){
+          total+=evts.length;
+          healed+=evts.filter(e=>e.retry_outcome==='success').length;
+        } else {
+          const sh=p.self_healing;
+          if(sh&&sh.result){
+            const n=(sh.classes||[]).length;
+            total+=n;
+            if(sh.result==='success')healed+=n;
+          }
+        }
+      }
+      return total>0?Math.round(healed/total*100):0;
+    },
+    color:'#22c55e',
+    yFormat:v=>v+'%',
+    tooltipFormat:v=>v+'% heal rate',
+    dotColorFn:(r,v)=>v>=80?'#22c55e':v>=50?'#f59e0b':'#ef4444'
+  });
+
+  createChart(document.getElementById('ch-flaky'),runs,{
+    valueFn:r=>r.total_flaky||0,
+    color:'#f59e0b',
+    tooltipFormat:v=>v+' flaky tests',
+    dotColorFn:(r,v)=>v>0?'#f59e0b':'#484f58'
+  });
+
+  createChart(document.getElementById('ch-fail'),runs,{
+    valueFn:r=>(r.phases||[]).reduce((sum,p)=>sum+(p.tests_failed||0),0),
+    color:'#ef4444',
+    tooltipFormat:v=>v+' failures',
+    dotColorFn:(r,v)=>v>0?'#ef4444':'#484f58'
+  });
 }
 
 function renderHistory(hist){
@@ -470,16 +1552,19 @@ function renderHistory(hist){
       `<span>Run #${h.run_id||'?'}</span>`+
       `<span style="color:var(--muted)">${h.commit||''}</span>`+
       `<span>${fmt(h.duration_s)}</span>`+
-      (h.test_mode&&h.test_mode!=='run'?`<span class="htag" style="color:var(--dim)">${h.test_mode==='skip'?'compile':h.test_mode}</span>`:'')+
+      ((h.build_mode||h.test_mode)&&(h.build_mode||h.test_mode)!=='full'?`<span class="htag" style="color:var(--dim)">${(h.build_mode||h.test_mode)==='compile'?'compile':(h.build_mode||h.test_mode)}</span>`:'')+
       `<span class="htag">${(h.total_tests||0).toLocaleString()} tests</span>`+
       `<span class="htag">${h.total_modules||'?'} mod</span>`+
       (h.total_flaky?`<span class="htag warn">${h.total_flaky} flaky</span>`:'')+
       (hc?`<span class="htag warn">🔧${hc}</span>`:'')+
       `<span class="htag">${shortDate(h.started)}</span>`+
+      (h.source_run_id&&(h.build_mode||h.test_mode)==='test'?`<span class="htag" style="color:var(--blue);cursor:pointer" onclick="event.stopPropagation();window.location.hash='run='+${h.source_run_id}">compiled: #${h.source_run_id}</span>`:'')+
       `<span class="hexpand" id="hx-${i}">▸</span>`+
       `<button class="hbtn" title="Copy link" onclick="event.stopPropagation();copyLink(${h.run_id})">🔗</button>`+
       `<button class="hbtn" title="Copy build-all command" onclick="event.stopPropagation();copyBuildAll('${h.commit||''}')">📋</button>`+
-      `<a class="hbtn" title="Browse published artifacts" href="https://github.com/casehubio/packages/tree/main/maven" target="_blank" onclick="event.stopPropagation()">📦</a>`+
+      `<a class="hbtn" title="Browse published artifacts" href="#" target="_blank" onclick="event.stopPropagation()">📦</a>`+
+      `<button class="hbtn" title="Compare with previous build" onclick="event.stopPropagation();compareWithPrevious(${h.run_id})">⇄</button>`+
+      (h.conclusion==='failure'?`<button class="hbtn" title="Compare with last green" onclick="event.stopPropagation();compareWithLastGreen(${h.run_id})" style="color:var(--green)">⇄✓</button>`:'')+
       `</div><div class="history-detail" id="hd-${i}"><div id="hp-${i}"></div></div></div>`;
   }).join('');
 }
@@ -492,7 +1577,7 @@ function copyLink(runId){
 }
 function copyBuildAll(commit){
   if(!commit){toast('No commit SHA available','err',3000);return;}
-  const cmd=`git clone https://github.com/casehubio/parent.git && cd parent && ./build-all.sh --revision=${commit}`;
+  const cmd=`# Reproduce build at commit ${commit}`;
   navigator.clipboard.writeText(cmd).then(()=>toast('build-all command copied','ok',2000));
 }
 function openPinnedBuild(){
@@ -511,10 +1596,216 @@ function toggleHist(i){
   if(!open){d.classList.add('open');a.classList.add('open');const h=(window._orderedHistory||window._data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}
 }
 
+// ── Build comparison ─────────────────────────────────────────────
+async function fetchBuildDetail(runId) {
+  const resp = await timedFetch(WORKER_URL + '/storage/build/' + runId);
+  if (!resp.ok) return null;
+  return resp.json();
+}
+
+async function openComparison(baselineId, targetId) {
+  const overlay = document.getElementById('compare-overlay');
+  overlay.classList.add('open');
+  overlay.innerHTML = '<div class="card"><div class="no-data">Loading comparison…</div></div>';
+  const [baseline, target] = await Promise.all([
+    fetchBuildDetail(baselineId),
+    fetchBuildDetail(targetId),
+  ]);
+  if (!baseline || !target) {
+    overlay.innerHTML = '<div class="card"><div class="no-data">Could not load build details (storage backend may not be configured)</div></div>';
+    return;
+  }
+  renderComparison(baseline, target);
+}
+
+function compareWithPrevious(runId) {
+  const hist = window._orderedHistory || [];
+  const idx = hist.findIndex(h => h.run_id === runId);
+  if (idx < 0 || idx >= hist.length - 1) { toast('No previous build to compare', 'info', 2000); return; }
+  openComparison(hist[idx + 1].run_id, runId);
+}
+
+function compareWithLastGreen(runId) {
+  const hist = window._orderedHistory || [];
+  const green = hist.find(h => h.conclusion === 'success');
+  if (!green) { toast('No green build found in history', 'info', 2000); return; }
+  openComparison(green.run_id, runId);
+}
+
+function closeComparison() {
+  document.getElementById('compare-overlay').classList.remove('open');
+  document.getElementById('compare-overlay').innerHTML = '';
+}
+
+function swapBuildSide(side, currentBaselineId, currentTargetId) {
+  const hist = window._orderedHistory || [];
+  const overlay = document.getElementById('compare-overlay');
+  let picker = document.getElementById('compare-picker');
+  if (!picker) return;
+  let html = '';
+  hist.forEach(h => {
+    if (!h) return;
+    html += `<div class="compare-picker-item" onclick="pickBuild('${side}',${h.run_id},${currentBaselineId},${currentTargetId})">` +
+      `<span class="hdot ${h.conclusion}"></span>` +
+      `<span>Run #${h.run_id}</span>` +
+      `<span style="color:var(--muted)">${esc((h.commit || '').slice(0, 7))}</span>` +
+      `<span>${fmt(h.duration_s)}</span>` +
+      `<span style="color:var(--muted)">${shortDate(h.started)}</span></div>`;
+  });
+  picker.innerHTML = html;
+  picker.style.display = 'block';
+}
+
+function pickBuild(side, pickedId, currentBaselineId, currentTargetId) {
+  const picker = document.getElementById('compare-picker');
+  if (picker) picker.style.display = 'none';
+  if (side === 'baseline') openComparison(pickedId, currentTargetId);
+  else openComparison(currentBaselineId, pickedId);
+}
+
+function renderComparison(baseline, target) {
+  const overlay = document.getElementById('compare-overlay');
+  const dDur = target.duration_s - baseline.duration_s;
+  const dTests = (target.total_tests || 0) - (baseline.total_tests || 0);
+  const dFailed = (target.total_failed || 0) - (baseline.total_failed || 0);
+  const dFlaky = (target.total_flaky || 0) - (baseline.total_flaky || 0);
+
+  function deltaStr(val, unit, invertColor) {
+    if (val === 0) return '<span class="compare-delta neutral">—</span>';
+    const cls = invertColor ? (val > 0 ? 'better' : 'worse') : (val > 0 ? 'worse' : 'better');
+    const sign = val > 0 ? '+' : '';
+    return '<span class="compare-delta ' + cls + '">' + sign + (unit === 's' ? fmt(Math.abs(val)) : val) + (unit === 's' ? '' : ' ' + unit) + '</span>';
+  }
+
+  function buildCol(b, side) {
+    return '<div class="compare-col ' + side + '">' +
+      '<div class="compare-col-header">' +
+        '<div><div class="run-label">' + (side === 'baseline' ? 'Baseline' : 'Target') + ': Run #' + b.run_id + '</div>' +
+        '<div class="run-meta">' + esc((b.commit || '').slice(0, 7)) + ' · ' + shortDate(b.started) + ' · ' + esc(b.branch || '') + '</div></div>' +
+        '<span class="conclusion ' + b.conclusion + '">' + b.conclusion + '</span>' +
+        '<button class="swap-btn" onclick="swapBuildSide(\'' + side + '\',' + baseline.run_id + ',' + target.run_id + ')">change</button>' +
+      '</div>' +
+      '<div class="stat-row">' +
+        '<span>Duration: <strong>' + fmt(b.duration_s) + '</strong></span>' +
+        '<span>Tests: <strong>' + (b.total_tests || 0).toLocaleString() + '</strong></span>' +
+        '<span>Failed: <strong>' + (b.total_failed || 0) + '</strong></span>' +
+        '<span>Flaky: <strong>' + (b.total_flaky || 0) + '</strong></span>' +
+        '<span>Heals: <strong>' + (b.total_heals || 0) + '</strong></span>' +
+      '</div>' +
+      '<div id="compare-pipe-' + side + '"></div>' +
+    '</div>';
+  }
+
+  const phaseMap = {};
+  for (const p of (baseline.phases || [])) phaseMap[p.name] = { baseline: p };
+  for (const p of (target.phases || [])) {
+    if (!phaseMap[p.name]) phaseMap[p.name] = {};
+    phaseMap[p.name].target = p;
+  }
+
+  let phaseDiffRows = '';
+  for (const [name, sides] of Object.entries(phaseMap)) {
+    const bDur = sides.baseline?.duration_s || 0;
+    const tDur = sides.target?.duration_s || 0;
+    const diff = tDur - bDur;
+    const pct = bDur > 0 ? Math.round((diff / bDur) * 100) : 0;
+    const bStatus = sides.baseline?.status || '—';
+    const tStatus = sides.target?.status || '—';
+    const flipped = bStatus !== tStatus && bStatus !== '—' && tStatus !== '—';
+    phaseDiffRows += '<tr>' +
+      '<td>' + esc(name) + '</td>' +
+      '<td>' + fmt(bDur) + '</td><td>' + fmt(tDur) + '</td>' +
+      '<td class="compare-delta ' + (diff > 5 ? 'worse' : diff < -5 ? 'better' : 'neutral') + '">' + (diff === 0 ? '—' : (diff > 0 ? '+' : '') + fmt(Math.abs(diff)) + (pct ? ' (' + (pct > 0 ? '+' : '') + pct + '%)' : '')) + '</td>' +
+      '<td>' + (flipped ? '<span class="phase-flip ' + (tStatus === 'failure' ? 'to-red' : 'to-green') + '">' + bStatus + ' → ' + tStatus + '</span>' : '—') + '</td>' +
+      '</tr>';
+  }
+
+  const baselineFailed = new Set();
+  const targetFailed = new Set();
+  for (const p of (baseline.phases || [])) for (const t of (p.failed_tests || [])) baselineFailed.add(p.name + '::' + t);
+  for (const p of (target.phases || [])) for (const t of (p.failed_tests || [])) targetFailed.add(p.name + '::' + t);
+  const regressions = [...targetFailed].filter(t => !baselineFailed.has(t));
+  const resolved = [...baselineFailed].filter(t => !targetFailed.has(t));
+
+  function testDiffTable(items, cls) {
+    if (!items.length) return '';
+    return '<table class="compare-diff-table"><tr><th>Phase</th><th>Test</th></tr>' +
+      items.map(t => { const [ph, ...rest] = t.split('::'); return '<tr class="' + cls + '"><td>' + esc(ph) + '</td><td>' + esc(rest.join('::')) + '</td></tr>'; }).join('') +
+      '</table>';
+  }
+
+  const baselineFlaky = new Set();
+  const targetFlaky = new Set();
+  for (const p of (baseline.phases || [])) for (const t of (p.flaky_tests || [])) baselineFlaky.add(p.name + '::' + t);
+  for (const p of (target.phases || [])) for (const t of (p.flaky_tests || [])) targetFlaky.add(p.name + '::' + t);
+  const newFlaky = [...targetFlaky].filter(t => !baselineFlaky.has(t));
+  const goneFlaky = [...baselineFlaky].filter(t => !targetFlaky.has(t));
+
+  let flakyHtml = '';
+  if (newFlaky.length || goneFlaky.length) {
+    flakyHtml = '<table class="compare-diff-table"><tr><th>Phase</th><th>Test</th><th>Change</th></tr>';
+    for (const t of newFlaky) { const [ph, ...rest] = t.split('::'); flakyHtml += '<tr class="new-fail"><td>' + esc(ph) + '</td><td>' + esc(rest.join('::')) + '</td><td>new</td></tr>'; }
+    for (const t of goneFlaky) { const [ph, ...rest] = t.split('::'); flakyHtml += '<tr class="resolved"><td>' + esc(ph) + '</td><td>' + esc(rest.join('::')) + '</td><td>gone</td></tr>'; }
+    flakyHtml += '</table>';
+  } else {
+    flakyHtml = '<div class="compare-no-diff">No flaky test changes</div>';
+  }
+
+  const baselineHeals = new Set((baseline.heal_events || []).map(e => e.error_class));
+  const targetHeals = new Set((target.heal_events || []).map(e => e.error_class));
+  const newHeals = [...targetHeals].filter(c => !baselineHeals.has(c));
+  const goneHeals = [...baselineHeals].filter(c => !targetHeals.has(c));
+
+  let healHtml = '';
+  if (newHeals.length || goneHeals.length) {
+    healHtml = '<div style="font-size:11px">';
+    for (const c of newHeals) healHtml += '<div class="new-fail">+ ' + esc(c) + '</div>';
+    for (const c of goneHeals) healHtml += '<div class="resolved">− ' + esc(c) + '</div>';
+    healHtml += '</div>';
+  } else {
+    healHtml = '<div class="compare-no-diff">No healing event changes</div>';
+  }
+
+  overlay.innerHTML =
+    '<div class="compare-toolbar"><h2>Build Comparison</h2><button class="compare-close" onclick="closeComparison()">✕ Close</button></div>' +
+    '<div class="compare-columns">' +
+      buildCol(baseline, 'baseline') +
+      '<div class="compare-deltas">' +
+        '<div>' + deltaStr(dDur, 's', false) + '<span class="delta-label">duration</span></div>' +
+        '<div>' + deltaStr(dTests, '', true) + '<span class="delta-label">tests</span></div>' +
+        '<div>' + deltaStr(dFailed, '', false) + '<span class="delta-label">failed</span></div>' +
+        '<div>' + deltaStr(dFlaky, '', false) + '<span class="delta-label">flaky</span></div>' +
+      '</div>' +
+      buildCol(target, 'target') +
+    '</div>' +
+    '<div id="compare-picker" class="compare-picker" style="display:none"></div>' +
+    '<div class="compare-diff-section"><h3>Phase Timing</h3>' +
+      '<table class="compare-diff-table"><tr><th>Phase</th><th>Baseline</th><th>Target</th><th>Delta</th><th>Status</th></tr>' + phaseDiffRows + '</table>' +
+    '</div>' +
+    (regressions.length ? '<div class="compare-diff-section"><h3>New Failures (' + regressions.length + ')</h3>' + testDiffTable(regressions, 'new-fail') + '</div>' : '') +
+    (resolved.length ? '<div class="compare-diff-section"><h3>Resolved Failures (' + resolved.length + ')</h3>' + testDiffTable(resolved, 'resolved') + '</div>' : '') +
+    '<div class="compare-diff-section"><h3>Flaky Tests</h3>' + flakyHtml + '</div>' +
+    '<div class="compare-diff-section"><h3>Healing Events</h3>' + healHtml + '</div>';
+
+  renderPipe(baseline.phases, 'compare-pipe-baseline', null, baseline);
+  renderPipe(target.phases, 'compare-pipe-target', null, target);
+
+  overlay.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 // ── Refresh ───────────────────────────────────────────────────────
 async function refresh(){
   try{
-    const r=await timedFetch(WORKER_URL+'/progress');if(!r.ok)throw new Error('HTTP '+r.status);
+    const [r, evResp, healResp, healthResp, dora7Resp, dora30Resp, flakyResp] = await Promise.all([
+      timedFetch(WORKER_URL+'/progress'),
+      timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/health-score?window_days='+healthWindow).catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=7').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=30').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/flaky-tests?window_days=30').catch(()=>null)
+    ]);
+    if(!r.ok)throw new Error('HTTP '+r.status);
     const data=await r.json();
     if(data.current){
       detectTransitions(data.current.phases);
@@ -524,10 +1815,28 @@ async function refresh(){
     // Preserve expanded history items across re-renders
     const openHist=new Set();
     document.querySelectorAll('.history-detail.open').forEach(d=>{const m=d.id.match(/hd-(\d+)/);if(m)openHist.add(parseInt(m[1]));});
-    renderCurrent(data.current,data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
+    let healData = null;
+    if (healResp && healResp.ok) { try { healData = await healResp.json(); } catch(e) {} }
+    let healthData = null;
+    if (healthResp && healthResp.ok) { try { healthData = await healthResp.json(); } catch(e) {} }
+    let dora7Data = null, dora30Data = null;
+    if (dora7Resp && dora7Resp.ok) { try { dora7Data = await dora7Resp.json(); } catch(e) {} }
+    if (dora30Resp && dora30Resp.ok) { try { dora30Data = await dora30Resp.json(); } catch(e) {} }
+    window._dora7 = dora7Data;
+    window._dora30 = dora30Data;
+    let flakyData = null;
+    if (flakyResp && flakyResp.ok) { try { flakyData = await flakyResp.json(); } catch(e) {} }
+    renderHealthGauge(healthData);
+    renderDoraCard(doraWindow === 30 ? dora30Data : dora7Data);
+    renderFlakyPanel(flakyData);
+    renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
     openPinnedBuild();
-    document.getElementById('refresh-info').textContent=new Date().toLocaleTimeString()+' · '+Math.round(POLL_MS/1000)+'s';
+    if (evResp && evResp.ok) {
+      try { ingestServerEvents(await evResp.json()); } catch (e) {}
+    }
+    renderEvents();
+    const pi=pollInterval();document.getElementById('refresh-info').textContent=new Date().toLocaleTimeString()+' · '+Math.round(pi/1000)+'s';reschedule();
   }catch(e){document.getElementById('refresh-info').textContent='Error: '+e.message;}
 }
 fetch('pipeline.yaml').then(r=>{if(!r.ok)throw new Error('pipeline.yaml: '+r.status);return r.text();}).then(t=>{
@@ -539,7 +1848,7 @@ fetch('pipeline.yaml').then(r=>{if(!r.ok)throw new Error('pipeline.yaml: '+r.sta
     const opt=document.createElement('option');opt.value=lv.id;opt.textContent=lv.id+' — '+names;
     sel.appendChild(opt);
   }
-  refresh();setInterval(refresh,POLL_MS);
+  refresh();_pollTimer=setInterval(refresh,pollInterval());
 }).catch(e=>{document.getElementById('refresh-info').textContent='Failed to load pipeline: '+e.message;});
 
 // ── Build actions ────────────────────────────────────────────────
@@ -571,6 +1880,11 @@ function showBuildModal(){
   document.getElementById('build-modal').classList.add('open');
 }
 function closeBuildModal(){document.getElementById('build-modal').classList.remove('open');}
+document.getElementById('opt-build-mode').addEventListener('change',function(){
+  const isTest=this.value==='test';
+  document.getElementById('source-run-id-label').style.display=isTest?'':'none';
+  document.getElementById('opt-source-run-id').style.display=isTest?'':'none';
+});
 
 function toast(msg,type='ok',ms=4000){
   const t=document.createElement('div');t.className='toast '+type;t.textContent=msg;
@@ -579,7 +1893,9 @@ function toast(msg,type='ok',ms=4000){
 
 async function triggerBuild(){
   const token=getToken();if(!token){showSettings();return;}
-  const inputs={test_mode:document.getElementById('opt-test-mode').value};
+  const inputs={build_mode:document.getElementById('opt-build-mode').value};
+  const sourceRunId=document.getElementById('opt-source-run-id')?.value;
+  if(sourceRunId)inputs.source_run_id=sourceRunId;
   let resume=document.getElementById('opt-resume').value;
   if(resume==='auto')resume=detectFailedLevel();
   if(resume)inputs.resume_from=resume;
@@ -589,9 +1905,9 @@ async function triggerBuild(){
   const btn=document.querySelector('.btn-build');
   btn.disabled=true;btn.textContent='Triggering…';
   const desc=resume?`resume from ${resume}`:`full build`;
-  toast(`Triggering ${desc} (${inputs.test_mode})…`,'info');
+  toast(`Triggering ${desc} (${inputs.build_mode})…`,'info');
   try{
-    const r=await fetch('https://casehub-ci-dashboard.casehub.workers.dev/github/dispatch',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify(inputs)});
+    const r=await fetch(WORKER_URL+'/github/dispatch',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify(inputs)});
     if(r.ok||r.status===204){
       toast(`Build triggered — ${desc}. Waiting for GitHub…`,'ok',6000);
       setTimeout(refresh,5000);setTimeout(refresh,15000);
@@ -608,7 +1924,7 @@ async function cancelBuild(){
   if(!confirm('Cancel run #'+runId+'?'))return;
   const btn=document.getElementById('btn-cancel');btn.disabled=true;btn.textContent='Cancelling…';
   try{
-    const r=await fetch('https://casehub-ci-dashboard.casehub.workers.dev/github/cancel',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify({run_id:runId})});
+    const r=await fetch(WORKER_URL+'/github/cancel',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify({run_id:runId})});
     if(r.ok||r.status===202){toast('Run #'+runId+' cancelled','ok');setTimeout(refresh,3000);}
     else{toast('Cancel failed: '+r.status,'err');}
   }catch(e){toast('Error: '+e.message,'err');}
@@ -618,5 +1934,6 @@ async function cancelBuild(){
 // Show/hide cancel button based on active build
 setInterval(()=>{const btn=document.getElementById('btn-cancel');if(btn)btn.style.display=window._data?.current?'inline-block':'none';},2000);
 </script>
+<div class="chart-tooltip" id="chart-tooltip"></div>
 </body>
 </html>
