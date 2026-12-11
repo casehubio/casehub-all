@@ -23,7 +23,7 @@ dashboard:
 
 storage:
   backend: turso
-  url: https://your-turso-worker.workers.dev
+  url: https://overunity-turso.casehub.workers.dev
   token-secret: TURSO_TOKEN
 
 publish:
