@@ -957,8 +957,10 @@ function renderPipe(phases,id,clickFn,run){
     if(anyActive){const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());return starts.length?'⏱ '+ago(new Date(Math.min(...starts)).toISOString()):'';}
     const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());
     const ends=levelPhases.filter(p=>p&&p.ended).map(p=>new Date(p.ended).getTime());
-    if(starts.length&&ends.length){let wallClock=Math.round((Math.max(...ends)-Math.min(...starts))/1000);const maxTest=Math.max(0,...levelPhases.filter(p=>p&&p.test_duration_s!=null).map(p=>p.test_duration_s));if(maxTest>0)wallClock+=maxTest;return fmt(wallClock);}
-    return'';
+    const compileWall=(starts.length&&ends.length)?Math.round((Math.max(...ends)-Math.min(...starts))/1000):Math.max(0,...levelPhases.filter(p=>p&&p.duration_s!=null).map(p=>p.duration_s));
+    const maxTest=Math.max(0,...levelPhases.filter(p=>p&&p.test_duration_s!=null).map(p=>p.test_duration_s));
+    const total=compileWall+maxTest;
+    return total>0?fmt(total):'';
   };
   const lvlPhases=(level)=>{
     const nameMap=level.names||{};
