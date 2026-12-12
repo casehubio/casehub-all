@@ -1046,18 +1046,10 @@ function renderCurrent(cur,hist){
   const fail=cur.phases.some(p=>p.status==='failure');
   const buildDur=(()=>{
     if(cur.duration_s)return fmt(cur.duration_s);
-    if(!cur.started)return'';
     const isDone=cur.conclusion||(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
+    if(isDone&&hist?.length&&hist[0].run_id===cur.run_id&&hist[0].duration_s)return fmt(hist[0].duration_s);
+    if(!cur.started)return'';
     if(isDone){
-      const starts=(cur.phases||[]).filter(p=>p.started).map(p=>new Date(p.started).getTime());
-      const ends=(cur.phases||[]).filter(p=>p.ended).map(p=>new Date(p.ended).getTime());
-      if(starts.length&&ends.length){
-        let wallClock=Math.round((Math.max(...ends)-Math.min(...starts))/1000);
-        const lastLevel=Math.max(...(cur.phases||[]).filter(p=>p.level!=null).map(p=>p.level));
-        const lastLevelTests=(cur.phases||[]).filter(p=>p.level===lastLevel&&p.test_duration_s!=null).map(p=>p.test_duration_s);
-        if(lastLevelTests.length)wallClock+=Math.max(...lastLevelTests);
-        return fmt(wallClock);
-      }
       return'';
     }
     return'⏱ '+ago(cur.started);
