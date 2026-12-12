@@ -951,26 +951,42 @@ function renderPipe(phases,id,clickFn,run){
   const conn='<div class="pipe-connector"></div>';
   const fan='<div class="pipe-fan"></div>';
   const grp=(g)=>`<div style="flex:1;display:flex;flex-direction:column;gap:2px">${g.map(r=>phaseBox(r,clickFn,run)).join('')}</div>`;
-  const lvl=(label,content,cls='pipe-full')=>`<div class="pipe-level"><span class="lvl-tag">${label}</span><div class="pipe-row ${cls}">${content}</div></div>`;
+  const lvlDur=(levelPhases)=>{
+    const durations=levelPhases.filter(p=>p&&p.duration_s!=null).map(p=>p.duration_s);
+    const anyActive=levelPhases.some(p=>p&&p.status==='in_progress');
+    if(anyActive){const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());return starts.length?'⏱ '+ago(new Date(Math.min(...starts)).toISOString()):'';}
+    if(durations.length===0)return'';
+    return fmt(Math.max(...durations));
+  };
+  const lvlPhases=(level)=>{
+    const nameMap=level.names||{};
+    const names=new Set();
+    if(level.base)names.add(level.base);
+    if(level.convergence)names.add(level.convergence);
+    for(const s of level.stacks){if(Array.isArray(s))s.forEach(n=>names.add(nameMap[n]||n));else names.add(s.name||s.repos?.[0]);}
+    return[...names].map(n=>m[n]).filter(Boolean);
+  };
+  const lvl=(label,content,cls='pipe-full',dur='')=>`<div class="pipe-level"><span class="lvl-tag">${label}${dur?' <span style="font-size:0.75em;opacity:0.7;font-weight:400">'+dur+'</span>':''}</span><div class="pipe-row ${cls}">${content}</div></div>`;
 
   let html='<div class="pipe">';
   window._pipeline.levels.forEach((level,i)=>{
     if(i>0) html+=conn;
     const nameMap=level.names||{};
     const stacks=level.stacks.map(s=>Array.isArray(s)?s.map(n=>m[nameMap[n]||n]):[m[s.name]||m[s.repos?.[0]]].filter(Boolean));
+    const dur=lvlDur(lvlPhases(level));
     const sorted=stacks.length>1?tall(stacks):stacks;
     if(level.base){
-      html+=lvl(level.id,phaseBox(m[level.base],clickFn,run));
+      html+=lvl(level.id,phaseBox(m[level.base],clickFn,run),'pipe-full',dur);
       html+=fan;
       html+=row(sorted.map(s=>s.length>1?grp(s):phaseBox(s[0],clickFn,run)).join(''),'pipe-parallel');
       html+=fan;
       if(level.convergence){html+=row(phaseBox(m[level.convergence],clickFn,run));}
     }else if(stacks.length>=3){
-      html+=lvl(level.id,sorted.map(s=>grp(s)).join(''),'pipe-parallel');
+      html+=lvl(level.id,sorted.map(s=>grp(s)).join(''),'pipe-parallel',dur);
     }else if(stacks.length===2){
-      html+=lvl(level.id,sorted.map(s=>grp(s)).join(''),'pipe-parallel');
+      html+=lvl(level.id,sorted.map(s=>grp(s)).join(''),'pipe-parallel',dur);
     }else{
-      html+=lvl(level.id,grp(sorted[0]));
+      html+=lvl(level.id,grp(sorted[0]),'pipe-full',dur);
     }
   });
   el.innerHTML=html+'</div>';
@@ -1024,10 +1040,19 @@ function renderCurrent(cur,hist){
   }
   banner.style.display='none';
   const fail=cur.phases.some(p=>p.status==='failure');
+  const buildDur=(()=>{
+    if(cur.duration_s)return fmt(cur.duration_s);
+    if(!cur.started)return'';
+    const ends=(cur.phases||[]).filter(p=>p.ended).map(p=>new Date(p.ended).getTime());
+    const allDone=(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
+    if(allDone&&ends.length){return fmt(Math.round((Math.max(...ends)-new Date(cur.started).getTime())/1000));}
+    return'⏱ '+ago(cur.started);
+  })();
   sec.innerHTML=`<div class="card${fail?' failed-build':''}"><h2>Current Build</h2>`+
     `<div class="run-meta"><a href="${cur.run_url}" target="_blank">Run #${cur.run_id}</a>`+
     `<span style="color:var(--muted)">${cur.commit||''}</span>`+
     `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`+
+    (buildDur?`<span style="font-weight:600">${buildDur}</span>`:'')+
     (fail?'<span class="badge failed">FAILED</span>':'')+
     ((cur.build_mode||cur.test_mode)&&(cur.build_mode||cur.test_mode)!=='full'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${(cur.build_mode||cur.test_mode)==='compile'?'compile only':(cur.build_mode||cur.test_mode)}</span>`:'')+
     (cur.resume_from?`<span class="badge resume">resumed from ${cur.resume_from}</span>`:'')+
