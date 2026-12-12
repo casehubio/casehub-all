@@ -952,12 +952,13 @@ function renderPipe(phases,id,clickFn,run){
   const fan='<div class="pipe-fan"></div>';
   const grp=(g)=>`<div style="flex:1;display:flex;flex-direction:column;gap:2px">${g.map(r=>phaseBox(r,clickFn,run)).join('')}</div>`;
   const lvlDur=(levelPhases,run)=>{
-    const durations=levelPhases.filter(p=>p&&p.duration_s!=null).map(p=>p.duration_s);
     const isDone=run&&run.conclusion;
-    const anyActive=!isDone&&levelPhases.some(p=>p&&p.status==='in_progress');
+    const anyActive=!isDone&&levelPhases.some(p=>p&&(p.status==='in_progress'||p.test_status==='in_progress'));
     if(anyActive){const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());return starts.length?'⏱ '+ago(new Date(Math.min(...starts)).toISOString()):'';}
-    if(durations.length===0)return'';
-    return fmt(Math.max(...durations));
+    const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());
+    const ends=levelPhases.filter(p=>p&&p.ended).map(p=>new Date(p.ended).getTime());
+    if(starts.length&&ends.length){let wallClock=Math.round((Math.max(...ends)-Math.min(...starts))/1000);const maxTest=Math.max(0,...levelPhases.filter(p=>p&&p.test_duration_s!=null).map(p=>p.test_duration_s));if(maxTest>0)wallClock+=maxTest;return fmt(wallClock);}
+    return'';
   };
   const lvlPhases=(level)=>{
     const nameMap=level.names||{};
@@ -1045,14 +1046,18 @@ function renderCurrent(cur,hist){
     if(cur.duration_s)return fmt(cur.duration_s);
     if(!cur.started)return'';
     const isDone=cur.conclusion||(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
-    if(isDone&&window._pipeline){
-      const byLevel={};
-      (cur.phases||[]).forEach(p=>{if(p.level!=null&&p.duration_s!=null){byLevel[p.level]=Math.max(byLevel[p.level]||0,p.duration_s);}});
-      const wallClock=Object.values(byLevel).reduce((a,b)=>a+b,0);
-      if(wallClock>0)return fmt(wallClock);
+    if(isDone){
+      const starts=(cur.phases||[]).filter(p=>p.started).map(p=>new Date(p.started).getTime());
+      const ends=(cur.phases||[]).filter(p=>p.ended).map(p=>new Date(p.ended).getTime());
+      if(starts.length&&ends.length){
+        let wallClock=Math.round((Math.max(...ends)-Math.min(...starts))/1000);
+        const lastLevel=Math.max(...(cur.phases||[]).filter(p=>p.level!=null).map(p=>p.level));
+        const lastLevelTests=(cur.phases||[]).filter(p=>p.level===lastLevel&&p.test_duration_s!=null).map(p=>p.test_duration_s);
+        if(lastLevelTests.length)wallClock+=Math.max(...lastLevelTests);
+        return fmt(wallClock);
+      }
       return'';
     }
-    if(isDone)return'';
     return'⏱ '+ago(cur.started);
   })();
   sec.innerHTML=`<div class="card${fail?' failed-build':''}"><h2>Current Build</h2>`+
