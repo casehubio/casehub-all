@@ -314,26 +314,22 @@ export default {
         }
       }
 
-      // CDN cache on every update; KV only at checkpoints (every CHECKPOINT_INTERVAL
-      // transitions or on failure). Keeps KV writes O(transitions/5) not O(repos).
+      // Batch phase updates (/phases): always write to KV. CI runners land on
+      // different CDN PoPs, so the per-PoP checkpoint counter never accumulates
+      // — KV (global) is the only reliable store. ~21 writes per build, well
+      // within the 1000/day KV budget.
       if (key === 'phases') {
         const phases = JSON.parse(body);
         const current = ownershipState || await readCurrentState(url, env, prefix);
         if (current?.phases) {
           trackMetric(current, 'http_requests');
-          let transitions = 0;
-          let hasFailure = false;
           for (const phase of phases) {
-            transitions += mergePhase(current, phase);
-            if (phase.status === 'failure') hasFailure = true;
+            mergePhase(current, phase);
           }
+          trackMetric(current, 'kv_writes');
+          await env.KV.put(prefix + 'current', JSON.stringify(current));
           await cacheCurrentState(url, current, prefix);
-          if (hasFailure || shouldCheckpoint(current, transitions)) {
-            trackMetric(current, 'kv_writes');
-            trackMetric(current, 'checkpoints');
-            await env.KV.put(prefix + 'current', JSON.stringify(current));
-            await clearInternalCache(url, prefix);
-          }
+          await clearInternalCache(url, prefix);
           const batchHist = await readCachedHistory(url, prefix);
           if (batchHist) await refreshDashboardCache(url, env, current, prefix, batchHist);
         }
