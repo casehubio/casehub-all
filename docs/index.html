@@ -951,9 +951,10 @@ function renderPipe(phases,id,clickFn,run){
   const conn='<div class="pipe-connector"></div>';
   const fan='<div class="pipe-fan"></div>';
   const grp=(g)=>`<div style="flex:1;display:flex;flex-direction:column;gap:2px">${g.map(r=>phaseBox(r,clickFn,run)).join('')}</div>`;
-  const lvlDur=(levelPhases)=>{
+  const lvlDur=(levelPhases,run)=>{
     const durations=levelPhases.filter(p=>p&&p.duration_s!=null).map(p=>p.duration_s);
-    const anyActive=levelPhases.some(p=>p&&p.status==='in_progress');
+    const isDone=run&&run.conclusion;
+    const anyActive=!isDone&&levelPhases.some(p=>p&&p.status==='in_progress');
     if(anyActive){const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());return starts.length?'⏱ '+ago(new Date(Math.min(...starts)).toISOString()):'';}
     if(durations.length===0)return'';
     return fmt(Math.max(...durations));
@@ -966,14 +967,14 @@ function renderPipe(phases,id,clickFn,run){
     for(const s of level.stacks){if(Array.isArray(s))s.forEach(n=>names.add(nameMap[n]||n));else names.add(s.name||s.repos?.[0]);}
     return[...names].map(n=>m[n]).filter(Boolean);
   };
-  const lvl=(label,content,cls='pipe-full',dur='')=>`<div class="pipe-level"><span class="lvl-tag">${label}${dur?' <span style="font-size:0.75em;opacity:0.7;font-weight:400">'+dur+'</span>':''}</span><div class="pipe-row ${cls}">${content}</div></div>`;
+  const lvl=(label,content,cls='pipe-full',dur='')=>`<div class="pipe-level"><span class="lvl-tag">${label}${dur?' <span style="font-size:0.85em;opacity:0.8;font-weight:400">'+dur+'</span>':''}</span><div class="pipe-row ${cls}">${content}</div></div>`;
 
   let html='<div class="pipe">';
   window._pipeline.levels.forEach((level,i)=>{
     if(i>0) html+=conn;
     const nameMap=level.names||{};
     const stacks=level.stacks.map(s=>Array.isArray(s)?s.map(n=>m[nameMap[n]||n]):[m[s.name]||m[s.repos?.[0]]].filter(Boolean));
-    const dur=lvlDur(lvlPhases(level));
+    const dur=lvlDur(lvlPhases(level),run);
     const sorted=stacks.length>1?tall(stacks):stacks;
     if(level.base){
       html+=lvl(level.id,phaseBox(m[level.base],clickFn,run),'pipe-full',dur);
@@ -1044,8 +1045,9 @@ function renderCurrent(cur,hist){
     if(cur.duration_s)return fmt(cur.duration_s);
     if(!cur.started)return'';
     const ends=(cur.phases||[]).filter(p=>p.ended).map(p=>new Date(p.ended).getTime());
-    const allDone=(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
-    if(allDone&&ends.length){return fmt(Math.round((Math.max(...ends)-new Date(cur.started).getTime())/1000));}
+    const isDone=cur.conclusion||(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
+    if(isDone&&ends.length){return fmt(Math.round((Math.max(...ends)-new Date(cur.started).getTime())/1000));}
+    if(isDone)return'';
     return'⏱ '+ago(cur.started);
   })();
   sec.innerHTML=`<div class="card${fail?' failed-build':''}"><h2>Current Build</h2>`+
