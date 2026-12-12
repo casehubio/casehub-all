@@ -1044,9 +1044,14 @@ function renderCurrent(cur,hist){
   const buildDur=(()=>{
     if(cur.duration_s)return fmt(cur.duration_s);
     if(!cur.started)return'';
-    const ends=(cur.phases||[]).filter(p=>p.ended).map(p=>new Date(p.ended).getTime());
     const isDone=cur.conclusion||(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
-    if(isDone&&ends.length){return fmt(Math.round((Math.max(...ends)-new Date(cur.started).getTime())/1000));}
+    if(isDone&&window._pipeline){
+      const byLevel={};
+      (cur.phases||[]).forEach(p=>{if(p.level!=null&&p.duration_s!=null){byLevel[p.level]=Math.max(byLevel[p.level]||0,p.duration_s);}});
+      const wallClock=Object.values(byLevel).reduce((a,b)=>a+b,0);
+      if(wallClock>0)return fmt(wallClock);
+      return'';
+    }
     if(isDone)return'';
     return'⏱ '+ago(cur.started);
   })();
