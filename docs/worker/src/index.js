@@ -264,7 +264,8 @@ export default {
         const data = JSON.stringify({ current, history, _archives });
 
         const response = new Response(data, {
-          headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
+          headers: { ...corsHeaders(), 'content-type': 'application/json',
+            'cache-control': noCache ? 'no-store' : 'max-age=25' }
         });
         if (!noCache) await cache.put(cacheKey, response.clone());
         return response;
