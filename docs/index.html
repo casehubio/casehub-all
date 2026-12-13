@@ -446,6 +446,7 @@ a:hover { text-decoration: underline; }
 
 <script>
 const WORKER_URL=new URLSearchParams(location.search).get('worker')||'https://casehub-ci-dashboard.casehub.workers.dev/t/casehub-all';
+const _NC=new URLSearchParams(location.search).get('nocache')==='1'?'?nocache=1':'';
 const POLL_ACTIVE_MS=5000;
 const POLL_IDLE_MS=60000;
 function pollInterval(){const c=window._data?.current;return(c?.started&&!c?.conclusion)?POLL_ACTIVE_MS:POLL_IDLE_MS;}
@@ -1861,7 +1862,7 @@ function renderComparison(baseline, target) {
 async function refresh(){
   try{
     const [r, evResp, healResp, healthResp, dora7Resp, dora30Resp, flakyResp] = await Promise.all([
-      timedFetch(WORKER_URL+'/progress'),
+      timedFetch(WORKER_URL+'/progress'+_NC),
       timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null),
       timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null),
       timedFetch(WORKER_URL+'/storage/health-score?window_days='+healthWindow).catch(()=>null),

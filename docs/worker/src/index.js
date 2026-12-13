@@ -226,13 +226,16 @@ export default {
       }
 
       if (key === 'progress') {
-        const cache = caches.default;
-        const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString(), { method: 'GET' });
-        const cached = await cache.match(cacheKey);
-        if (cached) return cached;
+        const noCache = url.searchParams.get('nocache') === '1';
+        if (!noCache) {
+          const cache = caches.default;
+          const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString(), { method: 'GET' });
+          const cached = await cache.match(cacheKey);
+          if (cached) return cached;
+        }
 
         const [current, cachedHist] = await Promise.all([
-          readCurrentState(url, env, prefix),
+          readCurrentState(url, env, prefix, { fromKV: noCache }),
           readCachedHistory(url, prefix),
         ]);
         const historyResult = cachedHist || await readHistory(env, prefix);
