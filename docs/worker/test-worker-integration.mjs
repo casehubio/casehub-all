@@ -334,6 +334,123 @@ await test('a build in progress must have at least one phase in_progress or succ
   // Replace assert(false) with actual monitoring in production
 });
 
+// ── Stale CDN cache race condition (#122 regression) ─────────────────────────
+//
+// Root cause: /phases PUT reads merge base from per-PoP CDN cache (1-hour TTL).
+// When a later job hits a different PoP with a stale cache, it merges onto
+// pre-compile state and overwrites compile data written by an earlier job.
+// Fix: /phases PUT must read merge base directly from KV (fromKV: true).
+
+console.log('\nStale CDN cache / merge correctness (phase batch writes):');
+
+await test('compile then test batch preserves duration_s — stale CDN cache must not win', async () => {
+  // Reproduces the CDN cache stale-read bug:
+  // 1. Init phase as pending → CDN cache populated with pending state
+  // 2. Compile job writes duration_s via /phases → KV updated, CDN cache updated on this PoP
+  // 3. Simulate stale PoP: put PRE-COMPILE state into CDN cache (overrides what compile wrote)
+  // 4. Test job writes via /phases → reads from CDN cache (gets STALE pre-compile state)
+  //    → with bug: merges test data onto stale match (no duration_s), writes → duration_s lost
+  //    → with fix (fromKV:true): reads KV (has duration_s), merges test data → both survive
+
+  const { worker, mockCache } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+  const CACHE_KEY = `https://casehub-ci-dashboard.casehub.workers.dev/_/${PREFIX}current`;
+
+  // Init
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/progress', {
+    current: { run_id: 43001, phases: [{ name: 'ledger', status: 'pending', level: 1 }] },
+    history: [],
+  }, { 'authorization': 'Bearer test-token', 'x-init': 'true', 'x-run-id': '43001' }), env);
+
+  // Compile job writes duration_s
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ledger', status: 'success', duration_s: 32 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '43001' }), env);
+
+  // Verify compile data is in KV
+  const afterCompile = JSON.parse(kv._store.get(PREFIX + 'current'));
+  assert(afterCompile.phases.find(p => p.name === 'ledger')?.duration_s === 32,
+    'compile write did not set duration_s');
+
+  // Simulate stale PoP CDN cache: put pre-compile (pending) state into CDN cache.
+  // This is what happens when test job lands on a Cloudflare PoP whose cache
+  // has not been invalidated since the init (1-hour TTL, different PoP from compile).
+  const staleState = { run_id: 43001, phases: [{ name: 'ledger', status: 'pending', level: 1 }], history: [] };
+  mockCache._store.set(CACHE_KEY, new Response(JSON.stringify(staleState), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+  }));
+
+  // Test job writes test_duration_s — reads from CDN cache on its PoP (stale)
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ledger', test_status: 'success', test_duration_s: 394, tests_run: 2446, tests_failed: 0 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '43001' }), env);
+
+  const final = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const ledger = final.phases.find(p => p.name === 'ledger');
+  // Both must survive:
+  assert(ledger?.duration_s === 32,
+    `BUG: duration_s lost to stale CDN cache — expected 32, got ${ledger?.duration_s}`);
+  assert(ledger?.test_duration_s === 394,
+    `test_duration_s missing — got ${ledger?.test_duration_s}`);
+  assert(ledger?.status === 'success',
+    `status wrong — got ${ledger?.status}`);
+  assert(ledger?.test_status === 'success',
+    `test_status wrong — got ${ledger?.test_status}`);
+});
+
+await test('stale cache on /phases does not wipe compile data written by earlier /phases', async () => {
+  // Verifies the fix holds when two /phases batches race: compile batch writes to KV,
+  // then test batch on a different PoP reads stale CDN cache (pre-compile), merges
+  // test data, and writes back — without the fix this overwrites compile data.
+
+  const { worker, mockCache } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+  const CACHE_KEY = `https://casehub-ci-dashboard.casehub.workers.dev/_/${PREFIX}current`;
+
+  const initState = {
+    current: { run_id: 43002, phases: [
+      { name: 'ledger', status: 'pending', level: 1 },
+      { name: 'eidos', status: 'pending', level: 1 },
+    ]},
+    history: [],
+  };
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/progress', initState, {
+    'authorization': 'Bearer test-token', 'x-init': 'true', 'x-run-id': '43002',
+  }), env);
+
+  // Compile job: batch write via /phases (always flushes to KV)
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ledger', status: 'success', duration_s: 55 }, { name: 'eidos', status: 'success', duration_s: 28 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '43002' }), env);
+
+  // Verify KV has compile data
+  const afterCompile = JSON.parse(kv._store.get(PREFIX + 'current'));
+  assert(afterCompile.phases.find(p => p.name === 'ledger')?.duration_s === 55, 'compile write missing');
+
+  // Stale PoP CDN cache: pre-compile init state (what another PoP's cache would have)
+  mockCache._store.set(CACHE_KEY, new Response(JSON.stringify(initState.current), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+  }));
+
+  // Test job: batch write via /phases — hits a PoP with stale CDN cache
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ledger', test_status: 'success', test_duration_s: 180, tests_run: 500 },
+     { name: 'eidos', test_status: 'success', test_duration_s: 90, tests_run: 200 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '43002' }), env);
+
+  const final = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const ledger = final.phases.find(p => p.name === 'ledger');
+  const eidos = final.phases.find(p => p.name === 'eidos');
+  assert(ledger?.duration_s === 55, `ledger duration_s lost — got ${ledger?.duration_s}`);
+  assert(ledger?.test_duration_s === 180, `ledger test_duration_s missing`);
+  assert(eidos?.duration_s === 28, `eidos duration_s lost — got ${eidos?.duration_s}`);
+  assert(eidos?.test_duration_s === 90, `eidos test_duration_s missing`);
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

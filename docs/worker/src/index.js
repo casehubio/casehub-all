@@ -329,9 +329,13 @@ export default {
       // different CDN PoPs, so the per-PoP checkpoint counter never accumulates
       // — KV (global) is the only reliable store. ~21 writes per build, well
       // within the 1000/day KV budget.
+      // Phase merge reads bypass CDN cache (fromKV: true). Without this, a runner
+      // on a PoP whose CDN cache predates the compile write merges test data onto
+      // the stale pre-compile state and overwrites KV — losing duration_s and all
+      // compile-phase metadata for the entire build.
       if (key === 'phases') {
         const phases = JSON.parse(body);
-        const current = ownershipState || await readCurrentState(url, env, prefix);
+        const current = await readCurrentState(url, env, prefix, { fromKV: true });
         if (current?.phases) {
           trackMetric(current, 'http_requests');
           for (const phase of phases) {
@@ -348,7 +352,7 @@ export default {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const current = ownershipState || await readCurrentState(url, env, prefix);
+            const current = await readCurrentState(url, env, prefix, { fromKV: true });
             if (current?.phases) {
               trackMetric(current, 'http_requests');
               const transitions = mergePhase(current, phase);
