@@ -9,3 +9,7 @@ WORKFLOW_NAME = "mvn-all.yml"
 [[kv_namespaces]]
 binding = "KV"
 id = "ba83c3cf658549d59563a6afde08eedf"
+
+[[services]]
+binding = "TURSO"
+service = "overunity-turso"

@@ -281,6 +281,17 @@ export default {
         });
       }
 
+      // Proxy storage read requests to Turso via Service Binding — read endpoints are unauthenticated.
+      if (key.startsWith('storage/') && env.TURSO) {
+        try {
+          const resp = await env.TURSO.fetch(`https://turso/${key}${url.search}`);
+          const body = await resp.text();
+          return new Response(body, { status: resp.status, headers: { ...corsHeaders(), 'content-type': 'application/json' } });
+        } catch (e) {
+          return new Response('{}', { headers: { ...corsHeaders(), 'content-type': 'application/json' } });
+        }
+      }
+
       const value = await env.KV.get(prefix + key);
       if (!value) return new Response('{}', { headers: { ...corsHeaders(), 'content-type': 'application/json' } });
       return new Response(value, { headers: { ...corsHeaders(), 'content-type': 'application/json' } });
