@@ -523,7 +523,7 @@ await test('phase status:in_progress renders amber (.phase.in_progress = compili
     throw new Error('ledger compile phase must NOT render as .phase.failure (red)');
 });
 
-await test('phase test_status:in_progress renders blue (.phase.testing = running tests)', async () => {
+await test('phase test_status:in_progress renders purple (.phase.testing = running tests)', async () => {
   await injectState({
     current: {
       run_id: 99990010,
@@ -545,7 +545,7 @@ await test('phase test_status:in_progress renders blue (.phase.testing = running
 
   const testingBlue = await page.locator('.phase.testing').filter({ hasText: 'ledger' }).count();
   if (testingBlue === 0)
-    throw new Error('BUG: ledger test phase should render as .phase.testing (blue) but does not — test_status:in_progress is mapping to wrong displayStatus');
+    throw new Error('BUG: ledger test phase should render as .phase.testing (purple) but does not — test_status:in_progress is mapping to wrong displayStatus');
 
   const wrongRed = await page.locator('.phase.failure').filter({ hasText: 'ledger' }).count();
   if (wrongRed > 0)
