@@ -10,6 +10,8 @@
  *   - All-success + no-metadata when build concluded as failure (fabricated data)
  *   - Pipeline tree not rendering at all
  *
+ * Uses the casehub-all-test topology — never touches production casehub-all KV.
+ *
  * Run:
  *   WRITE_TOKEN=<token> node test-dashboard-visual.mjs
  *   WRITE_TOKEN=<token> npm run test:visual
@@ -19,7 +21,7 @@
  *
  * Optional env vars:
  *   VISUAL_PORT — local server port (default: 8181)
- *   WORKER_URL  — override worker URL (default: live casehub worker)
+ *   WORKER_URL  — override worker base URL (default: live casehub worker)
  */
 
 import { createServer } from 'http';
@@ -31,10 +33,11 @@ import { chromium } from 'playwright';
 
 const PORT = parseInt(process.env.VISUAL_PORT || '8181');
 const WORKER_URL = process.env.WORKER_URL || 'https://casehub-ci-dashboard.casehub.workers.dev';
-const TOPOLOGY = 'casehub-all';
+const TOPOLOGY = 'casehub-all-test';
 const WRITE_TOKEN = process.env.WRITE_TOKEN;
 const DOCS_DIR = new URL('../', import.meta.url).pathname;
 const LOCAL_URL = `http://localhost:${PORT}/`;
+const TEST_WORKER_URL = `${WORKER_URL}/t/${TOPOLOGY}`;
 
 if (!WRITE_TOKEN) {
   console.error('ERROR: WRITE_TOKEN env var required');
@@ -119,7 +122,7 @@ async function test(name, fn) {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function loadPage(page, bust) {
-  await page.goto(`${LOCAL_URL}?v=${bust}&bust=${Date.now()}`);
+  await page.goto(`${LOCAL_URL}?worker=${encodeURIComponent(TEST_WORKER_URL)}&v=${bust}&bust=${Date.now()}`);
   // Wait for pipeline area or "no data" message to appear
   await page.waitForSelector('.pipe, [id*="current"]', { timeout: 15000 });
   await sleep(1500); // let JS settle
