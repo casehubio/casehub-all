@@ -962,11 +962,14 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
         `</div>`;
     }
   }
+  // "tests pending" indicator: compile done (success) but no test results yet during active build
+  const testsExpected=displayStatus==='success'&&!p.test_status&&(p.tests_run==null||p.tests_run===0)&&ctx&&!ctx.conclusion&&(ctx.build_mode!=='compile');
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
   if(p.tests_run!=null)parts.push(p.tests_run+' tests');
   if(p.tests_failed)parts.push(`<span style="color:var(--red)">${p.tests_failed} fail</span>`);
   if(p.tests_flaky)parts.push(`<span style="color:var(--yellow)">${p.tests_flaky} flaky</span>`);
+  if(testsExpected&&parts.length===0)parts.push(`<span style="color:var(--muted);font-style:italic">tests pending</span>`);
   const loc=p.loc;
   const locStr=loc?fmtLoc(loc.total):'';
   const sh=p.self_healing,healed=sh&&(sh.corrupt_jars_deleted||sh.corrupt_jandex_deleted||sh.retries);
