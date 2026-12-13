@@ -279,11 +279,56 @@ await test('pill row (Both/Compile/Test) renders', async () => {
   if (bothButton === 0) throw new Error('Pill row (Both/Compile/Test) not found');
 });
 
+// ── 5. Topology isolation ─────────────────────────────────────────────────────
+
+console.log('\nTopology isolation:');
+
+await test('dashboard polls casehub-all-test via ?worker=, never production casehub-all', async () => {
+  await injectState({
+    current: {
+      run_id: 99990005,
+      repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date().toISOString(), commit: 'vis005',
+      branch: 'main', run_url: '',
+      phases: [{ name: 'platform', status: 'in_progress' }],
+    },
+    history: [],
+  }, 99990005);
+  await sleep(2000);
+
+  const polled = [];
+  const listener = req => { if (req.url().includes('/progress')) polled.push(req.url()); };
+  page.on('request', listener);
+  await loadPage(page, 'routing-check');
+  await sleep(3000); // let the poll cycle fire
+  page.off('request', listener);
+
+  const testPolled = polled.some(u => u.includes('casehub-all-test'));
+  const prodPolled = polled.some(u => /\/t\/casehub-all\//.test(u) && !u.includes('casehub-all-test'));
+  if (!testPolled) throw new Error('Dashboard never polled casehub-all-test — ?worker= routing not working');
+  if (prodPolled) throw new Error('Dashboard polled production casehub-all — topology leak');
+});
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 await cleanup();
 await browser.close();
 server.close();
+
+// ── 6. Post-cleanup production isolation ─────────────────────────────────────
+
+console.log('\nPost-cleanup production isolation:');
+
+await test('production casehub-all KV has no test run_ids after suite', async () => {
+  const r = await fetch(`${WORKER_URL}/t/casehub-all/progress`);
+  if (!r.ok) throw new Error(`Failed to query production topology: ${r.status}`);
+  const data = await r.json();
+  const prodRunId = data.current?.run_id;
+  const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005];
+  if (TEST_RUN_IDS.includes(prodRunId)) {
+    throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
+  }
+});
 
 // ── Summary ───────────────────────────────────────────────────────────────────
 
