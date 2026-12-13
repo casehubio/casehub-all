@@ -270,6 +270,35 @@ await test('in-progress build must have phase updates within the last 30 minutes
     `Fix: manually conclude KV with PUT /progress X-Conclusion header, or trigger a fresh build.`);
 });
 
+// ── 7. Test slice phases must have test data ──────────────────────────────────
+//
+// Test slices (phases named *-tests-a, *-tests-b, etc.) are separate GitHub
+// Actions jobs that run a subset of a repo's tests. When their deferred batch
+// is rejected (401 token mismatch) or dropped, the phase gets converted from
+// pending → success by resolveStalePhases (because a later level completed),
+// but the actual test count and timing are never written.
+// A test slice phase with status=success but zero metadata is a data loss event.
+
+console.log('\nTest slice data integrity:');
+
+await warn('test slice phases (*-tests-*) must have test data when success', async () => {
+  if (!cur?.conclusion) return; // only check concluded builds
+
+  const slicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
+  const emptySlices = phases.filter(p =>
+    p.status === 'success' &&
+    slicePattern.test(p.name) &&
+    p.tests_run == null &&
+    p.test_duration_s == null &&
+    p.duration_s == null
+  );
+
+  assert(emptySlices.length === 0,
+    `Test slice phases with no data (data loss event — batch likely rejected with 401/409): ` +
+    `${emptySlices.map(p => `${p.name}(L${p.level})`).join(', ')}. ` +
+    `Likely cause: CI_DASHBOARD_TOKEN changed during build, or test slice job race condition.`);
+});
+
 // ── Summary ───────────────────────────────────────────────────────────────────
 
 const total = passed + failed + warned;
