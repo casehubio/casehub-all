@@ -223,6 +223,53 @@ await warn('no phase has test_duration_s but missing duration_s (compile data wi
     'fromKV:true fix deployed? Run a fresh build to verify');
 });
 
+// ── 6. Stuck build detection (no conclusion after >60 min) ───────────────────
+//
+// Root cause: finalize step uses `|| true` so a 401/409 (token mismatch
+// from rotating CI_DASHBOARD_TOKEN during an active build) is silently swallowed.
+// The build concludes on GitHub Actions but KV never gets conclusion set.
+// The dashboard shows the build stuck amber indefinitely.
+
+console.log('\nStuck build detection:');
+
+await test('build must conclude within 90 minutes (no conclusion after build ends)', async () => {
+  if (!cur) return; // no current build
+  if (cur.conclusion) return; // already concluded — fine
+
+  const started = cur.started ? new Date(cur.started) : null;
+  if (!started) return;
+
+  const ageMinutes = (Date.now() - started.getTime()) / 60000;
+  assert(ageMinutes < 90,
+    `BUILD STUCK: run_id=${cur.run_id} has been running ${Math.round(ageMinutes)} minutes with no conclusion. ` +
+    `Likely cause: CI_DASHBOARD_TOKEN was rotated while this build was running, so the finalize ` +
+    `step got 401 (swallowed by || true) and never wrote conclusion to KV. ` +
+    `Fix: manually conclude via PUT /progress with X-Conclusion header, or trigger a fresh build.`);
+});
+
+await test('in-progress build must have phase updates within the last 30 minutes', async () => {
+  if (!cur || cur.conclusion) return;
+
+  const updateTimes = phases
+    .map(p => p.ended || p.test_ended || p.started || p.test_started)
+    .filter(Boolean)
+    .map(t => new Date(t).getTime());
+
+  if (updateTimes.length === 0) return;
+  const lastUpdateMs = Math.max(...updateTimes);
+  const staleMins = (Date.now() - lastUpdateMs) / 60000;
+
+  if (staleMins > 15 && staleMins < 30) {
+    console.warn(`    ⚠ No phase updates in ${Math.round(staleMins)} minutes — monitoring`);
+    return;
+  }
+
+  assert(staleMins < 30,
+    `BUILD STUCK: no phase updates in ${Math.round(staleMins)} minutes. ` +
+    `Likely cause: CI_DASHBOARD_TOKEN rotated during active build — finalize got 401 (swallowed by || true). ` +
+    `Fix: manually conclude KV with PUT /progress X-Conclusion header, or trigger a fresh build.`);
+});
+
 // ── Summary ───────────────────────────────────────────────────────────────────
 
 const total = passed + failed + warned;
