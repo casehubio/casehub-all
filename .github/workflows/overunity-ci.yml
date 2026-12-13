@@ -68,3 +68,4 @@ jobs:
     secrets:
       DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}
       GH_PAT: ${{ secrets.GH_PAT }}
+      STORAGE_TOKEN: ${{ secrets.TURSO_TOKEN }}
