@@ -181,6 +181,11 @@ function inferInProgress(current) {
   if (!current || !current.started || current.conclusion) return;
   const phases = current.phases;
   if (!phases) return;
+  // Only promote the next level when no phase at any lower level is still running.
+  // Without this guard, L1 appears amber while L0 is still in_progress, misleading
+  // operators into thinking both levels are running in parallel.
+  const anyInProgress = phases.some(p => p.status === 'in_progress');
+  if (anyInProgress) return;
   const firstPending = phases.find(p => p.status === 'pending' && p.level != null);
   if (!firstPending) return;
   const activeLevel = firstPending.level;

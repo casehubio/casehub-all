@@ -598,6 +598,86 @@ await test('phase status is forward-only: success/failure cannot revert to in_pr
     `engine duration_s missing: ${engine?.duration_s}`);
 });
 
+// ── inferInProgress: L1 must stay pending while L0 is in_progress ────────────
+//
+// Root cause: inferInProgress finds the first pending phase (L1) and promotes
+// it to in_progress regardless of whether L0 is still running. Fix: only
+// promote the next level when NO phase at a lower level is in_progress.
+
+console.log('\ninferInProgress: level promotion gating:');
+
+await test('L1 phases stay pending while L0 is in_progress', async () => {
+  // Simulates: build just started, L0 (platform) in_progress, L1 pending.
+  // inferInProgress must NOT promote L1 to in_progress while L0 is running.
+
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 60001,
+    started: new Date().toISOString(),
+    conclusion: null,
+    phases: [
+      { name: 'platform', status: 'in_progress', level: 0 },  // L0 running
+      { name: 'ledger',   status: 'pending',      level: 1 },  // L1 not started
+      { name: 'eidos',    status: 'pending',      level: 1 },
+      { name: 'engine',   status: 'pending',      level: 3 },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const phases = data.current?.phases || [];
+
+  const ledger = phases.find(p => p.name === 'ledger');
+  const eidos  = phases.find(p => p.name === 'eidos');
+
+  assert(ledger?.status === 'pending',
+    `BUG: ledger promoted to ${ledger?.status} while platform (L0) is still in_progress`);
+  assert(eidos?.status === 'pending',
+    `BUG: eidos promoted to ${eidos?.status} while platform (L0) is still in_progress`);
+});
+
+await test('L1 phases are promoted to in_progress only after L0 completes', async () => {
+  // After L0 (platform) becomes success, inferInProgress should promote L1.
+
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 60002,
+    started: new Date().toISOString(),
+    conclusion: null,
+    phases: [
+      { name: 'platform', status: 'success',  level: 0, duration_s: 211 },
+      { name: 'ledger',   status: 'pending',  level: 1 },
+      { name: 'eidos',    status: 'pending',  level: 1 },
+      { name: 'engine',   status: 'pending',  level: 3 },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const phases = data.current?.phases || [];
+
+  const ledger = phases.find(p => p.name === 'ledger');
+  const eidos  = phases.find(p => p.name === 'eidos');
+  const engine = phases.find(p => p.name === 'engine');
+
+  assert(ledger?.status === 'in_progress',
+    `ledger should be in_progress after L0 completes, got ${ledger?.status}`);
+  assert(eidos?.status === 'in_progress',
+    `eidos should be in_progress after L0 completes, got ${eidos?.status}`);
+  assert(engine?.status === 'pending',
+    `engine (L3) must stay pending, got ${engine?.status}`);
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
