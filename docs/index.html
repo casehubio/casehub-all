@@ -410,8 +410,11 @@ a:hover { text-decoration: underline; }
 
 <div id="failure-banner" class="failure-banner"></div>
 
-<div id="health-gauge-card" class="card" style="display:none;padding:10px 16px">
-  <div id="health-gauge"></div>
+<div id="current-section"></div>
+
+<div id="heal-panel" class="card" style="display:none">
+  <h2>Self-Healing</h2>
+  <div id="heal-content"></div>
 </div>
 
 <div id="dora-card" class="card dora-card">
@@ -424,14 +427,11 @@ a:hover { text-decoration: underline; }
   <div id="flaky-content"></div>
 </div>
 
-<div id="current-section"></div>
-
-<div id="heal-panel" class="card" style="display:none">
-  <h2>Self-Healing</h2>
-  <div id="heal-content"></div>
-</div>
-
 <div class="card">
+  <div id="health-gauge-card" style="display:none">
+    <div id="health-gauge"></div>
+    <hr style="border:none;border-top:1px solid var(--border);margin:10px 0 4px">
+  </div>
   <h2>Trends</h2>
   <div class="stats" id="stats"></div>
   <div class="charts" id="charts"></div>
@@ -1334,7 +1334,7 @@ function renderHealthGauge(data) {
     card.style.display = 'none';
     return;
   }
-  card.style.display = '';
+  card.style.display = 'block';
   const score = data.score;
   const th = data.thresholds || { green: 80, yellow: 60 };
   const color = score >= th.green ? 'var(--green)' : score >= th.yellow ? 'var(--yellow)' : 'var(--red)';
