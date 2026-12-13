@@ -212,23 +212,26 @@ a:hover { text-decoration: underline; }
 .compare-picker-item:hover { background: rgba(255,255,255,0.02); }
 @media(max-width:800px){ .compare-columns { grid-template-columns: 1fr; } .compare-deltas { flex-direction: row; } }
 
-.health-gauge { display: flex; align-items: center; gap: 24px; justify-content: center; padding: 20px 16px; }
-.health-arc { text-align: center; position: relative; }
-.health-arc svg { display: block; margin: 0 auto; }
-.health-score { font-size: 36px; font-weight: 700; line-height: 1; }
-.health-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
-.health-trend { font-size: 12px; margin-top: 4px; }
+/* CI Health — compact inline strip replaces the full-card donut */
+.health-strip { display: flex; align-items: center; gap: 16px; padding: 8px 12px; flex-wrap: wrap; }
+.health-score-badge { display: flex; align-items: baseline; gap: 5px; }
+.health-score { font-size: 26px; font-weight: 700; line-height: 1; }
+.health-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.health-divider { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+.health-trend { font-size: 11px; }
 .health-trend .up { color: var(--green); }
 .health-trend .down { color: var(--red); }
 .health-trend .flat { color: var(--muted); }
-.health-components { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
-.health-comp { text-align: center; min-width: 60px; }
-.health-comp .hc-val { font-size: 14px; font-weight: 600; }
+.health-components { display: flex; gap: 12px; flex-wrap: wrap; }
+.health-comp { text-align: center; min-width: 48px; }
+.health-comp .hc-val { font-size: 13px; font-weight: 600; }
 .health-comp .hc-label { font-size: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
-.health-sparkline { margin-top: 6px; }
-.health-sparkline canvas { display: block; margin: 0 auto; }
-.health-nodata { color: var(--muted); text-align: center; padding: 12px; font-size: 11px; }
-@media(max-width:600px){ .health-gauge { flex-direction: column; gap: 12px; } }
+.health-sparkline { display: flex; align-items: center; }
+.health-sparkline canvas { display: block; }
+.health-nodata { color: var(--muted); padding: 6px; font-size: 11px; }
+/* keep legacy classes for backwards compat */
+.health-gauge { display: flex; align-items: center; gap: 24px; justify-content: center; padding: 20px 16px; }
+.health-arc { text-align: center; position: relative; }
 
 .dora-card { display: none; }
 .dora-toggle { float: right; font-size: 10px; }
@@ -394,8 +397,7 @@ a:hover { text-decoration: underline; }
 
 <div id="failure-banner" class="failure-banner"></div>
 
-<div id="health-gauge-card" class="card" style="display:none">
-  <h2>CI Health</h2>
+<div id="health-gauge-card" class="card" style="display:none;padding:10px 16px">
   <div id="health-gauge"></div>
 </div>
 
@@ -1311,59 +1313,42 @@ function renderHealthGauge(data) {
   const score = data.score;
   const th = data.thresholds || { green: 80, yellow: 60 };
   const color = score >= th.green ? 'var(--green)' : score >= th.yellow ? 'var(--yellow)' : 'var(--red)';
-
-  const r = 60, cx = 70, cy = 70, sw = 8;
-  const startAngle = 135, endAngle = 405;
-  const range = endAngle - startAngle;
-  const scoreAngle = startAngle + (score / 100) * range;
-  function polarToCartesian(angle) {
-    const rad = (angle - 90) * Math.PI / 180;
-    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-  }
-  function describeArc(start, end) {
-    const s = polarToCartesian(start), e = polarToCartesian(end);
-    const large = end - start > 180 ? 1 : 0;
-    return 'M '+s.x+' '+s.y+' A '+r+' '+r+' 0 '+large+' 1 '+e.x+' '+e.y;
-  }
-  const bgArc = describeArc(startAngle, endAngle);
-  const fgArc = score > 0 ? describeArc(startAngle, scoreAngle) : '';
-
-  let trendHtml = '';
   const daily = data.daily || [];
-  if (daily.length >= 5) {
-    trendHtml = '<div class="health-sparkline"><canvas id="health-spark" width="80" height="20"></canvas></div>';
-  } else if (daily.length >= 2) {
+
+  // Trend badge
+  let trendHtml = '';
+  if (daily.length >= 2) {
     const recent = daily.slice(-1)[0]?.score ?? score;
     const prev = daily[0]?.score ?? score;
     const delta = recent - prev;
     const arrow = delta > 0 ? '▲' : delta < 0 ? '▼' : '→';
     const cls = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-    trendHtml = '<div class="health-trend"><span class="'+cls+'">'+arrow+' '+(delta>0?'+':'')+delta+'</span></div>';
+    trendHtml = '<span class="health-trend"><span class="'+cls+'">'+arrow+(delta>0?'+':'')+delta+'</span></span>';
   }
 
+  // Sparkline
+  let sparkHtml = daily.length >= 5 ? '<div class="health-sparkline"><canvas id="health-spark" width="60" height="20"></canvas></div>' : '';
+
+  // Component stats
   const c = data.components || {};
   const compHtml = ['pass_rate','heal_effectiveness','time_stability','flaky_rate'].map(k => {
     const val = c[k];
     if (val === undefined || val === null) return '';
-    const label = k==='pass_rate'?'pass':k==='heal_effectiveness'?'heal':k==='time_stability'?'stable':'flaky';
+    const label = k==='pass_rate'?'PASS':k==='heal_effectiveness'?'HEAL':k==='time_stability'?'STABLE':'FLAKY';
     const display = k==='flaky_rate'?(val*100).toFixed(1)+'%':(val*100).toFixed(0)+'%';
     return '<div class="health-comp"><div class="hc-val">'+display+'</div><div class="hc-label">'+label+'</div></div>';
   }).join('');
 
-  el.innerHTML = '<div class="health-gauge">'+
-    '<div class="health-arc">'+
-      '<svg width="140" height="120" viewBox="0 0 140 120">'+
-        '<path d="'+bgArc+'" fill="none" stroke="var(--border)" stroke-width="'+sw+'" stroke-linecap="round"/>'+
-        (fgArc?'<path d="'+fgArc+'" fill="none" stroke="'+color+'" stroke-width="'+sw+'" stroke-linecap="round"/>':'')+
-      '</svg>'+
-      '<div style="position:absolute;top:40px;left:0;right:0;text-align:center">'+
-        '<div class="health-score" style="color:'+color+'">'+score+'</div>'+
-        '<div class="health-label">'+healthWindow+'-day health</div>'+
+  el.innerHTML =
+    '<div class="health-strip">'+
+      '<div class="health-score-badge">'+
+        '<span class="health-score" style="color:'+color+'">'+score+'</span>'+
+        '<span class="health-label">'+healthWindow+'d health</span>'+
+        trendHtml+
       '</div>'+
-      trendHtml+
-    '</div>'+
-    '<div class="health-components">'+compHtml+'</div>'+
-  '</div>';
+      (sparkHtml ? '<div class="health-divider"></div>'+sparkHtml : '')+
+      (compHtml ? '<div class="health-divider"></div><div class="health-components">'+compHtml+'</div>' : '')+
+    '</div>';
 
   if (daily.length >= 5) {
     drawSparkline(document.getElementById('health-spark'), daily.map(d => d.score / 100), color);
