@@ -933,9 +933,9 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   // Timing panel — proportional volume bar on right, horizontal text, compile (blue) + test (purple)
   let timingPanel='';
   const cs=p.duration_s,ts=p.test_duration_s;
-  if(cs!=null||ts!=null){
-    const showC=cs!=null&&(_timingPill==='both'||_timingPill==='compile');
-    const showT=ts!=null&&(_timingPill==='both'||_timingPill==='test');
+  if(cs>0||ts>0){
+    const showC=cs>0&&(_timingPill==='both'||_timingPill==='compile');
+    const showT=ts>0&&(_timingPill==='both'||_timingPill==='test');
     if(showC||showT){
       const compileS=cs??0,testS=ts??0,total=(showC?compileS:0)+(showT?testS:0);
       const compilePct=total>0?((compileS/total)*100).toFixed(1):100;
