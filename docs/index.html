@@ -341,7 +341,20 @@ a:hover { text-decoration: underline; }
   .ev-type { min-width: 70px; font-size: 9px; }
   .ev-ts { width: 48px; font-size: 9px; }
 }
-.timing-pill-row { display: flex; gap: 4px; margin-bottom: 8px; }
+.timing-pill-row { display: flex; gap: 4px; margin-bottom: 8px; align-items: center; }
+.phase-legend-wrap { position: relative; margin-left: auto; }
+.phase-legend-trigger { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); font-size: 9px; cursor: default; user-select: none; }
+.phase-legend-trigger:hover { border-color: var(--dim); color: var(--text); }
+.phase-legend-popup { display: none; position: absolute; right: 0; top: 22px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; white-space: nowrap; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+.phase-legend-wrap:hover .phase-legend-popup { display: flex; flex-direction: column; gap: 5px; }
+.pl-row { display: flex; align-items: center; gap: 7px; font-size: 10px; color: var(--muted); }
+.pl-swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; border: 1px solid transparent; }
+.pl-pending  { background: rgba(107,114,128,0.06); border-color: rgba(107,114,128,0.12); }
+.pl-inprogress { background: rgba(245,158,11,0.22); border-color: rgba(245,158,11,0.45); }
+.pl-testing  { background: rgba(168,85,247,0.15); border-color: rgba(168,85,247,0.6); }
+.pl-verified { background: rgba(59,130,246,0.12); border-color: rgba(59,130,246,0.25); }
+.pl-success  { background: rgba(34,197,94,0.12); border-color: rgba(34,197,94,0.25); }
+.pl-failure  { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.35); }
 .timing-pill { padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); color: var(--muted); background: transparent; font-family: inherit; }
 .timing-pill.active { background: var(--surface2); color: var(--text); border-color: var(--dim); }
 .timing-pill:hover:not(.active) { border-color: var(--dim); }
@@ -989,6 +1002,15 @@ function renderPipe(phases,id,clickFn,run){
     `<button class="timing-pill${_timingPill==='both'?' active':''}" onclick="setTimingPill('both')">Both</button>`+
     `<button class="timing-pill${_timingPill==='compile'?' active':''}" onclick="setTimingPill('compile')">Compile</button>`+
     `<button class="timing-pill${_timingPill==='test'?' active':''}" onclick="setTimingPill('test')">Test</button>`+
+    `<span class="phase-legend-wrap"><span class="phase-legend-trigger">?</span>`+
+    `<span class="phase-legend-popup">`+
+    `<span class="pl-row"><span class="pl-swatch pl-pending"></span>Pending — not started</span>`+
+    `<span class="pl-row"><span class="pl-swatch pl-inprogress"></span>Compiling</span>`+
+    `<span class="pl-row"><span class="pl-swatch pl-testing"></span>Running tests</span>`+
+    `<span class="pl-row"><span class="pl-swatch pl-verified"></span>Cached from prior run</span>`+
+    `<span class="pl-row"><span class="pl-swatch pl-success"></span>Complete &amp; passed</span>`+
+    `<span class="pl-row"><span class="pl-swatch pl-failure"></span>Failed</span>`+
+    `</span></span>`+
     `</div>`;
   const tall=(groups)=>[...groups].sort((a,b)=>b.length-a.length);
   const row=(content,cls='pipe-full')=>`<div class="pipe-row ${cls}">${content}</div>`;
