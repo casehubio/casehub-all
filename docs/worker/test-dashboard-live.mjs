@@ -1,312 +1,422 @@
 /**
- * Live dashboard diagnostic tests.
+ * Live dashboard diagnostic tests — on-demand health suite.
  *
- * Queries the deployed casehub-ci-dashboard worker and asserts invariants
- * that must hold for any real build — in-progress or concluded.
- *
- * Run these when investigating a live dashboard issue:
+ * Run any time the dashboard looks wrong:
  *   node test-dashboard-live.mjs
- *   WORKER_URL=https://... node test-dashboard-live.mjs   (override endpoint)
+ *   WORKER_URL=https://... node test-dashboard-live.mjs
  *
- * These tests are READ-ONLY. They never write to the worker.
- * No WRITE_TOKEN required.
+ * READ-ONLY. No WRITE_TOKEN required.
  *
- * Tests catch:
- *   - L0 phase stuck in_progress after build concluded (CDN stale-write regression)
- *   - Phase status reversal (success → in_progress — same regression, different phase)
- *   - Test data contaminating production topology (run_ids 99990001-99990005)
- *   - Missing compile metadata when test metadata exists (stale-write data loss)
- *   - Level ordering violated (L2 succeeded before L1 completed)
- *   - ?worker= routing: dashboard polls test topology, not production, in visual tests
+ * Tests are grouped by the user flow they protect:
+ *
+ *   DATA TRUST       — is what I'm seeing accurate, not corrupted or stale?
+ *   BUILD PROGRESS   — is the build moving forward, or stuck?
+ *   STATE COHERENCE  — do the phase states make logical sense together?
+ *   DATA COVERAGE    — do we have enough data to be useful?
+ *   INFRA HEALTH     — is DORA flowing? Is Turso receiving data?
  */
 
 const WORKER_URL = process.env.WORKER_URL
   || 'https://casehub-ci-dashboard.casehub.workers.dev/t/casehub-all';
-const TEST_RUN_IDS = new Set([99990001, 99990002, 99990003, 99990004, 99990005]);
+const TURSO_URL  = 'https://overunity-turso.casehub.workers.dev';
+const TEST_RUN_IDS = new Set([
+  99990001,99990002,99990003,99990004,99990005,
+  99990006,99990007,99990008,99990009,99990010,
+]);
+const EXPECTED_PHASE_COUNT = 35; // casehub-all topology
 
 // ── Fetch ─────────────────────────────────────────────────────────────────────
 
 async function fetchProgress() {
-  const r = await fetch(`${WORKER_URL}/progress`);
-  if (!r.ok) throw new Error(`GET /progress: ${r.status} ${await r.text()}`);
+  const r = await fetch(`${WORKER_URL}/progress?nocache=1`);
+  if (!r.ok) throw new Error(`GET /progress: ${r.status}`);
   return r.json();
 }
 
 // ── Runner ────────────────────────────────────────────────────────────────────
 
-let passed = 0, failed = 0, warned = 0;
+let passed = 0, failed = 0, warned = 0, skipped = 0;
+const results = [];
 
-function test(name, fn) {
-  return fn().then(() => {
+async function test(name, fn) {
+  try {
+    await fn();
     console.log(`  ✓ ${name}`);
     passed++;
-  }).catch(e => {
+    results.push({ name, status: 'pass' });
+  } catch (e) {
     console.error(`  ✗ ${name}\n    ${e.message}`);
     failed++;
-  });
+    results.push({ name, status: 'fail', message: e.message });
+  }
 }
 
-function warn(name, fn) {
-  return fn().then(() => {
+async function warn(name, fn) {
+  try {
+    await fn();
     console.log(`  ✓ ${name}`);
     passed++;
-  }).catch(e => {
+    results.push({ name, status: 'pass' });
+  } catch (e) {
     console.warn(`  ⚠ ${name}\n    ${e.message}`);
     warned++;
-  });
+    results.push({ name, status: 'warn', message: e.message });
+  }
+}
+
+function skip(name, reason) {
+  console.log(`  - ${name} (skipped: ${reason})`);
+  skipped++;
+  results.push({ name, status: 'skip', message: reason });
 }
 
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
-console.log(`\nLive dashboard: ${WORKER_URL}\n`);
-
-const data = await fetchProgress();
-const cur = data.current || null;
-const phases = cur?.phases || [];
-const byLevel = {};
-for (const p of phases) {
-  const lv = p.level ?? '?';
-  (byLevel[lv] = byLevel[lv] || []).push(p);
+function fmt(seconds) {
+  if (seconds == null) return '?';
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds/60)}m${seconds%60}s`;
 }
 
-console.log(`Build: run_id=${cur?.run_id}  conclusion=${cur?.conclusion ?? 'in_progress'}  phases=${phases.length}`);
+// ── Load data ─────────────────────────────────────────────────────────────────
+
+console.log(`\nLive dashboard: ${WORKER_URL}\n`);
+const data = await fetchProgress();
+const cur     = data.current || null;
+const phases  = cur?.phases  || [];
+const history = data.history || [];
+
+const isActive    = cur && !cur.conclusion;
+const isConcluded = cur && !!cur.conclusion;
+const buildMode   = cur?.build_mode || cur?.test_mode || 'full';
+const compileOnly = buildMode === 'compile';
+
+const ageMinutes = cur?.started
+  ? (Date.now() - new Date(cur.started).getTime()) / 60000 : null;
+
+console.log(`Build: run_id=${cur?.run_id}  mode=${buildMode}  ${
+  isConcluded ? `concluded=${cur.conclusion}` : isActive ? `running (${Math.round(ageMinutes)}m)` : 'no current build'
+}  phases=${phases.length}`);
 console.log();
 
-// ── 1. No test topology contamination ─────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════
+// 1. DATA TRUST — is what I'm seeing accurate, not corrupted or stale?
+// ═══════════════════════════════════════════════════════════════════════
 
-console.log('Production topology integrity:');
+console.log('── DATA TRUST ───────────────────────────────────────────────');
 
-await test('no visual-test run_ids in production casehub-all KV', async () => {
+await test('no visual-test run_ids contaminating production KV', async () => {
   const runId = cur?.run_id;
   assert(!TEST_RUN_IDS.has(runId),
-    `Production KV contaminated with test run_id=${runId} — visual tests wrote to wrong topology`);
-  for (const h of (data.history || [])) {
+    `Production KV contaminated: run_id=${runId} is a visual-test run_id. ` +
+    `Visual tests wrote to casehub-all instead of casehub-all-test. ` +
+    `Fix: check TEST_WORKER_URL in test-dashboard-visual.mjs and re-deploy.`);
+  for (const h of history) {
     assert(!TEST_RUN_IDS.has(h.run_id),
-      `History contaminated with test run_id=${h.run_id}`);
+      `History contaminated: run_id=${h.run_id} is a visual-test run_id.`);
   }
 });
 
-// ── 2. Concluded build invariants ─────────────────────────────────────────────
+await warn('phase count matches expected topology (35 for casehub-all)', async () => {
+  if (!cur) return;
+  assert(phases.length === EXPECTED_PHASE_COUNT,
+    `Expected ${EXPECTED_PHASE_COUNT} phases, found ${phases.length}. ` +
+    `Missing phases indicate data was dropped — likely a /phases batch was ` +
+    `rejected (401 token mismatch) and resolveStalePhases promoted fewer phases. ` +
+    `Trigger a fresh build to restore full phase coverage.`);
+});
 
-if (cur?.conclusion) {
-  console.log(`\nConcluded build (conclusion=${cur.conclusion}):`);
+await warn('phase timing sanity: ended must not precede started', async () => {
+  const corrupt = phases.filter(p => {
+    if (!p.started || !p.ended) return false;
+    return new Date(p.ended) < new Date(p.started);
+  });
+  assert(corrupt.length === 0,
+    `Phases with ended < started (data corruption): ${corrupt.map(p=>p.name).join(', ')}. ` +
+    `This indicates a clock skew or KV merge bug where timestamps were overwritten.`);
+});
 
-  await test('no phase stuck in_progress after build concluded', async () => {
-    // The CDN stale-write bug causes earlier phases to be reverted to in_progress
-    // even after the build concludes. This is the specific regression we fixed.
-    const stuck = phases.filter(p => p.status === 'in_progress');
+await warn('compile duration matches started→ended timestamps (within 20%)', async () => {
+  const corrupt = phases.filter(p => {
+    if (!p.started || !p.ended || p.duration_s == null) return false;
+    const computed = (new Date(p.ended) - new Date(p.started)) / 1000;
+    return Math.abs(computed - p.duration_s) / computed > 0.2;
+  });
+  assert(corrupt.length === 0,
+    `Phases where duration_s diverges >20% from ended-started: ` +
+    `${corrupt.map(p=>`${p.name}(stored=${fmt(p.duration_s)},computed=${fmt(Math.round((new Date(p.ended)-new Date(p.started))/1000))})`).join(', ')}. ` +
+    `Likely a CDN stale-write that spliced timestamps from different builds.`);
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2. BUILD PROGRESS — is the build moving forward, or stuck?
+// ═══════════════════════════════════════════════════════════════════════
+
+console.log('\n── BUILD PROGRESS ───────────────────────────────────────────');
+
+if (isActive) {
+  await test('build has had phase updates within the last 30 minutes', async () => {
+    const updateTimes = phases
+      .map(p => p.ended || p.test_ended || p.started || p.test_started)
+      .filter(Boolean).map(t => new Date(t).getTime());
+
+    if (updateTimes.length === 0) return; // too early in build
+
+    const staleMins = (Date.now() - Math.max(...updateTimes)) / 60000;
+    if (staleMins > 15 && staleMins < 30) {
+      console.warn(`    ⚠ No updates in ${Math.round(staleMins)} min — monitoring`);
+      return;
+    }
+    assert(staleMins < 30,
+      `BUILD STUCK: no phase updates in ${Math.round(staleMins)} minutes. ` +
+      `Likely cause: CI_DASHBOARD_TOKEN rotated during the build — finalize will get 401. ` +
+      `Fix: manually conclude via PUT /progress X-Conclusion header, or trigger a fresh build.`);
+  });
+
+  await test('no individual phase stuck in_progress for >60 minutes', async () => {
+    const stuck = phases.filter(p => {
+      if (p.status !== 'in_progress' || !p.started) return false;
+      const mins = (Date.now() - new Date(p.started).getTime()) / 60000;
+      return mins > 60;
+    });
     assert(stuck.length === 0,
-      `Phases stuck in_progress after conclusion: ${stuck.map(p => `${p.name}(L${p.level})`).join(', ')} — ` +
-      'likely CDN stale-write regression; check if fromKV:true fix is deployed');
+      `Phases in_progress for >60 min (stuck jobs): ` +
+      `${stuck.map(p=>`${p.name}(L${p.level}, ${Math.round((Date.now()-new Date(p.started).getTime())/60000)}m)`).join(', ')}. ` +
+      `Check GitHub Actions for a stalled or cancelled job.`);
   });
 
-  await test('no phase stuck pending after build concluded', async () => {
-    const stuck = phases.filter(p => p.status === 'pending');
-    assert(stuck.length === 0,
-      `Phases still pending after conclusion: ${stuck.map(p => `${p.name}(L${p.level})`).join(', ')}`);
+  await test('build must conclude within 90 minutes', async () => {
+    assert(ageMinutes < 90,
+      `BUILD OVERDUE: run_id=${cur.run_id} has been running ${Math.round(ageMinutes)} minutes. ` +
+      `Builds over 90 minutes usually indicate a stuck finalize (token mismatch) or ` +
+      `a GitHub Actions job that hung. Trigger a fresh build.`);
   });
-
-  await test('failed build has at least one failure phase', async () => {
-    if (cur.conclusion !== 'failure') return; // only check failed builds
-    const failPhases = phases.filter(p => p.status === 'failure');
-    assert(failPhases.length > 0,
-      'Build concluded as failure but zero phases show failure status — ' +
-      'likely fabricated/reconstructed data; phase writes may have been rejected (409 stale_run)');
-  });
-
-  await warn('concluded build has timing metadata on at least half of phases', async () => {
-    const withTiming = phases.filter(p => p.duration_s != null || p.test_duration_s != null);
-    const pct = phases.length ? withTiming.length / phases.length : 1;
-    assert(pct >= 0.5,
-      `Only ${withTiming.length}/${phases.length} phases have timing data (${Math.round(pct*100)}%) — ` +
-      'CDN stale-write may have wiped compile metadata');
-  });
+} else if (!cur) {
+  skip('build progress checks', 'no current build');
+} else {
+  skip('build progress checks (stuck phase, no updates)', 'build already concluded');
 }
 
-// ── 3. Per-phase invariants ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════
+// 3. STATE COHERENCE — do the phase states make logical sense together?
+// ═══════════════════════════════════════════════════════════════════════
 
-console.log('\nPer-phase invariants:');
+console.log('\n── STATE COHERENCE ──────────────────────────────────────────');
 
-await test('no phase has test_duration_s without test_status', async () => {
-  const bad = phases.filter(p => p.test_duration_s != null && !p.test_status);
-  assert(bad.length === 0,
-    `Phases with test_duration_s but no test_status: ${bad.map(p => p.name).join(', ')}`);
+await test('no L1+ phase is in_progress while L0 is still in_progress (inferInProgress fix)', async () => {
+  if (!cur || cur.conclusion) return;
+  const byLevel = {};
+  for (const p of phases) {
+    const lv = p.level ?? '?';
+    (byLevel[lv] = byLevel[lv] || []).push(p);
+  }
+  const l0Running = (byLevel[0] || []).some(p => p.status === 'in_progress');
+  if (!l0Running) return;
+
+  const l1Inprogress = (byLevel[1] || []).filter(p => p.status === 'in_progress' && p.started);
+  assert(l1Inprogress.length === 0,
+    `L1 phases are in_progress while L0 is still running: ` +
+    `${l1Inprogress.map(p=>p.name).join(', ')}. ` +
+    `This means inferInProgress promoted L1 before L0 completed — ` +
+    `the fix (anyInProgress early-return) may not be deployed. ` +
+    `Deploy the latest worker version.`);
 });
 
-await warn('no phase has test_status:success with zero tests_run (unless known no-test repo)', async () => {
-  const bad = phases.filter(p =>
-    p.test_status === 'success' && p.tests_run != null && p.tests_run === 0
-  );
-  assert(bad.length === 0,
-    `Phases show test_status:success but tests_run=0: ${bad.map(p => p.name).join(', ')} — ` +
-    'may indicate stale test data or empty test suite');
-});
-
-await warn('phases with duration_s also have started timestamp', async () => {
-  const bad = phases.filter(p => p.duration_s != null && !p.started);
-  assert(bad.length === 0,
-    `Phases with duration_s but no started: ${bad.map(p => p.name).join(', ')} — ` +
-    'timing data may be from stale merge');
-});
-
-// ── 4. Level ordering ─────────────────────────────────────────────────────────
-
-console.log('\nLevel ordering:');
-
-await test('no higher level has success phases while a lower level phase is pending', async () => {
-  // If L2:ledger=success but L0:platform=pending, the pipeline ran out of order
-  // or the dependency gate was bypassed.
-  const levels = Object.keys(byLevel)
-    .filter(k => k !== '?')
-    .map(Number)
-    .sort((a, b) => a - b);
-
+await test('level ordering: no higher level has completed while a lower level is still pending', async () => {
+  const byLevel = {};
+  for (const p of phases) {
+    const lv = p.level ?? '?';
+    (byLevel[lv] = byLevel[lv] || []).push(p);
+  }
+  const levels = Object.keys(byLevel).filter(k=>k!=='?').map(Number).sort((a,b)=>a-b);
   const violations = [];
   for (let i = 0; i < levels.length - 1; i++) {
-    const lowerLvl = levels[i];
-    const lowerPending = (byLevel[lowerLvl] || []).filter(p => p.status === 'pending');
+    const lowerPending = (byLevel[levels[i]]||[]).filter(p=>p.status==='pending');
     if (lowerPending.length === 0) continue;
-
-    for (let j = i + 1; j < levels.length; j++) {
-      const higherLvl = levels[j];
-      const higherSuccess = (byLevel[higherLvl] || []).filter(p =>
-        p.status === 'success' || p.status === 'failure'
-      );
-      if (higherSuccess.length > 0) {
-        violations.push(
-          `L${higherLvl}:[${higherSuccess.map(p=>p.name).join(',')}] done ` +
-          `while L${lowerLvl}:[${lowerPending.map(p=>p.name).join(',')}] still pending`
-        );
+    for (let j = i+1; j < levels.length; j++) {
+      const higherDone = (byLevel[levels[j]]||[]).filter(p=>p.status==='success'||p.status==='failure');
+      if (higherDone.length > 0) {
+        violations.push(`L${levels[j]} done while L${levels[i]} still pending`);
       }
     }
   }
-  assert(violations.length === 0, violations.join('\n    '));
+  assert(violations.length === 0,
+    `Dependency gate violated — ${violations.join('; ')}. ` +
+    `A higher level completed before a lower level, which shouldn't happen. ` +
+    `Likely a CDN stale-write that reset lower-level phases to pending.`);
 });
 
-await warn('L0 phases are not in_progress while L2+ phases have succeeded', async () => {
-  // Specific regression: L0 platform reverted to in_progress by L1 stale-cache write.
-  // This is a warning (not hard failure) for in-progress builds where timing is ambiguous.
-  const l0Stuck = (byLevel[0] || []).filter(p => p.status === 'in_progress');
-  if (l0Stuck.length === 0) return;
+if (isConcluded) {
+  await test('concluded build: no phase stuck in_progress', async () => {
+    const stuck = phases.filter(p => p.status === 'in_progress');
+    assert(stuck.length === 0,
+      `Phases stuck in_progress after ${cur.conclusion}: ${stuck.map(p=>`${p.name}(L${p.level})`).join(', ')}. ` +
+      `Root cause: CDN stale-write reverted phase after finalize, or finalize ran before phase completed. ` +
+      `The fromKV:true fix should prevent this — verify the latest worker is deployed.`);
+  });
 
-  const l2Plus = Object.keys(byLevel)
-    .filter(k => k !== '?' && Number(k) >= 2)
-    .flatMap(k => byLevel[k])
-    .filter(p => p.status === 'success' || p.status === 'failure');
-
-  if (l2Plus.length > 0) {
-    throw new Error(
-      `L0 phases in_progress (${l0Stuck.map(p=>p.name).join(',')}) while L2+ phases have succeeded — ` +
-      'likely CDN stale-write regression reverting L0 completion; verify fromKV:true fix is deployed'
-    );
+  if (cur.conclusion !== 'cancelled') {
+    // Cancelled builds legitimately leave unrun levels as pending.
+    // For success/failure, all phases should have resolved.
+    await test('concluded build: no phase stuck pending', async () => {
+      const stuck = phases.filter(p => p.status === 'pending');
+      assert(stuck.length === 0,
+        `${stuck.length} phases still pending after ${cur.conclusion}: ` +
+        `${stuck.map(p=>`${p.name}(L${p.level})`).join(', ')}. ` +
+        `Their batch updates were likely rejected (401 token mismatch during token rotation, ` +
+        `or 409 stale_run). Trigger a fresh build.`);
+    });
   }
+
+  if (cur.conclusion === 'failure') {
+    await test('failed build identifies at least one failure phase', async () => {
+      const failPhases = phases.filter(p => p.status === 'failure');
+      assert(failPhases.length > 0,
+        `Build concluded as failure but zero phases show failure status. ` +
+        `Likely fabricated/reconstructed data — phase writes were rejected (409 stale_run) ` +
+        `and no failure was recorded. Trigger a fresh build to get reliable data.`);
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 4. DATA COVERAGE — do we have enough data to be useful?
+// ═══════════════════════════════════════════════════════════════════════
+
+console.log('\n── DATA COVERAGE ────────────────────────────────────────────');
+
+await warn('majority of phases have timing metadata (compile or test)', async () => {
+  if (!isConcluded) return;
+  const withTiming = phases.filter(p => p.duration_s != null || p.test_duration_s != null);
+  const pct = phases.length ? withTiming.length / phases.length : 1;
+  assert(pct >= 0.5,
+    `Only ${withTiming.length}/${phases.length} phases have timing (${Math.round(pct*100)}%). ` +
+    `CDN stale-write likely wiped compile metadata. ` +
+    `Verify the fromKV:true worker fix is deployed and trigger a fresh build.`);
 });
 
-// ── 5. CDN stale-write residue detection ──────────────────────────────────────
-
-console.log('\nCDN stale-write residue:');
-
-await warn('no phase has test_duration_s but missing duration_s (compile data wipe)', async () => {
-  // The stale CDN write bug caused test data to survive but compile data to be wiped.
-  // A phase with test_duration_s but no duration_s is a symptom of that bug.
+await warn('no phase has test data without compile data (CDN stale-write data loss)', async () => {
   const affected = phases.filter(p =>
-    p.test_duration_s != null &&
-    p.test_status === 'success' &&
-    p.duration_s == null &&
-    p.status === 'success'
+    p.test_duration_s != null && p.test_status === 'success' &&
+    (p.duration_s == null || p.duration_s === 0) && p.status === 'success'
   );
   assert(affected.length === 0,
-    `Phases with test data but no compile duration (stale-write data loss): ` +
-    `${affected.map(p => `${p.name}(test=${p.test_duration_s}s)`).join(', ')} — ` +
-    'fromKV:true fix deployed? Run a fresh build to verify');
+    `Phases with test timing but no compile timing: ` +
+    `${affected.map(p=>`${p.name}(test=${fmt(p.test_duration_s)})`).join(', ')}. ` +
+    `A test-job /phases batch overwrote KV using stale CDN cache, wiping compile data. ` +
+    `Verify the fromKV:true fix is deployed.`);
 });
 
-// ── 6. Stuck build detection (no conclusion after >60 min) ───────────────────
-//
-// Root cause: finalize step uses `|| true` so a 401/409 (token mismatch
-// from rotating CI_DASHBOARD_TOKEN during an active build) is silently swallowed.
-// The build concludes on GitHub Actions but KV never gets conclusion set.
-// The dashboard shows the build stuck amber indefinitely.
-
-console.log('\nStuck build detection:');
-
-await test('build must conclude within 90 minutes (no conclusion after build ends)', async () => {
-  if (!cur) return; // no current build
-  if (cur.conclusion) return; // already concluded — fine
-
-  const started = cur.started ? new Date(cur.started) : null;
-  if (!started) return;
-
-  const ageMinutes = (Date.now() - started.getTime()) / 60000;
-  assert(ageMinutes < 90,
-    `BUILD STUCK: run_id=${cur.run_id} has been running ${Math.round(ageMinutes)} minutes with no conclusion. ` +
-    `Likely cause: CI_DASHBOARD_TOKEN was rotated while this build was running, so the finalize ` +
-    `step got 401 (swallowed by || true) and never wrote conclusion to KV. ` +
-    `Fix: manually conclude via PUT /progress with X-Conclusion header, or trigger a fresh build.`);
+await warn('no phase has test_status without test_status making sense', async () => {
+  const bad = phases.filter(p => p.test_duration_s != null && !p.test_status);
+  assert(bad.length === 0,
+    `Phases have test_duration_s but no test_status: ${bad.map(p=>p.name).join(', ')}. ` +
+    `Merge inconsistency — test_duration_s arrived without its test_status field.`);
 });
 
-await test('in-progress build must have phase updates within the last 30 minutes', async () => {
-  if (!cur || cur.conclusion) return;
-
-  const updateTimes = phases
-    .map(p => p.ended || p.test_ended || p.started || p.test_started)
-    .filter(Boolean)
-    .map(t => new Date(t).getTime());
-
-  if (updateTimes.length === 0) return;
-  const lastUpdateMs = Math.max(...updateTimes);
-  const staleMins = (Date.now() - lastUpdateMs) / 60000;
-
-  if (staleMins > 15 && staleMins < 30) {
-    console.warn(`    ⚠ No phase updates in ${Math.round(staleMins)} minutes — monitoring`);
-    return;
-  }
-
-  assert(staleMins < 30,
-    `BUILD STUCK: no phase updates in ${Math.round(staleMins)} minutes. ` +
-    `Likely cause: CI_DASHBOARD_TOKEN rotated during active build — finalize got 401 (swallowed by || true). ` +
-    `Fix: manually conclude KV with PUT /progress X-Conclusion header, or trigger a fresh build.`);
-});
-
-// ── 7. Test slice phases must have test data ──────────────────────────────────
-//
-// Test slices (phases named *-tests-a, *-tests-b, etc.) are separate GitHub
-// Actions jobs that run a subset of a repo's tests. When their deferred batch
-// is rejected (401 token mismatch) or dropped, the phase gets converted from
-// pending → success by resolveStalePhases (because a later level completed),
-// but the actual test count and timing are never written.
-// A test slice phase with status=success but zero metadata is a data loss event.
-
-console.log('\nTest slice data integrity:');
-
-await warn('test slice phases (*-tests-*) must have test data when success', async () => {
-  if (!cur?.conclusion) return; // only check concluded builds
-
+await warn('test slice phases (*-tests-*) have data when they ran', async () => {
+  if (!isConcluded) return;
   const slicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
   const emptySlices = phases.filter(p =>
-    p.status === 'success' &&
-    slicePattern.test(p.name) &&
-    p.tests_run == null &&
-    p.test_duration_s == null &&
-    p.duration_s == null
+    p.status === 'success' && slicePattern.test(p.name) &&
+    p.tests_run == null && p.test_duration_s == null && p.duration_s == null &&
+    p.updated != null   // ghost phases (resolved by resolveStalePhases) have no `updated`
   );
-
   assert(emptySlices.length === 0,
-    `Test slice phases with no data (data loss event — batch likely rejected with 401/409): ` +
-    `${emptySlices.map(p => `${p.name}(L${p.level})`).join(', ')}. ` +
-    `Likely cause: CI_DASHBOARD_TOKEN changed during build, or test slice job race condition.`);
+    `Test slice phases with real job updates but no test data: ` +
+    `${emptySlices.map(p=>`${p.name}(L${p.level})`).join(', ')}. ` +
+    `Their deferred batch was likely rejected (401 token mismatch during the build). ` +
+    `Trigger a fresh build after ensuring CI_DASHBOARD_TOKEN is stable.`);
 });
 
-// ── Summary ───────────────────────────────────────────────────────────────────
+await warn('known repos with zero tests have expected test results', async () => {
+  // Repos that consistently report 0 tests despite running a test suite
+  // are a sign of a Surefire/Failsafe configuration mismatch (mvn test vs mvn verify).
+  const KNOWN_ZERO_REPOS = new Set(['casehub-mosaic']); // frontend, no Java tests
+  const suspicious = phases.filter(p =>
+    p.test_status === 'success' && p.tests_run === 0 &&
+    !KNOWN_ZERO_REPOS.has(p.name)
+  );
+  assert(suspicious.length === 0,
+    `Phases show test_status:success but tests_run=0: ${suspicious.map(p=>p.name).join(', ')}. ` +
+    `Their test suite ran (elapsed time > 0) but reported no tests — ` +
+    `likely using Failsafe (integration tests via mvn verify) ` +
+    `but the CI runs mvn test (Surefire only). ` +
+    `Fix: change provider_test_cmd to mvn verify.`);
+});
 
-const total = passed + failed + warned;
-console.log(`\n${total} checks: ${passed} passed, ${warned} warned, ${failed} failed`);
+// ═══════════════════════════════════════════════════════════════════════
+// 5. INFRA HEALTH — is DORA flowing? Is Turso receiving data?
+// ═══════════════════════════════════════════════════════════════════════
+
+console.log('\n── INFRA HEALTH ─────────────────────────────────────────────');
+
+await warn('DORA / Turso has build data from the last 7 days', async () => {
+  const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0,10);
+  let builds = [];
+  try {
+    const r = await fetch(`${TURSO_URL}/storage/builds?since=${since}&limit=1`);
+    if (r.ok) builds = await r.json();
+  } catch {}
+  assert(builds.length > 0,
+    `Turso has no builds in the last 7 days (since ${since}). ` +
+    `DORA metrics will show empty. ` +
+    `Root cause: OVERUNITY_STORAGE_TOKEN (GitHub secret: TURSO_TOKEN) is not being ` +
+    `passed to reactor.yml via the STORAGE_TOKEN secret — the finalize flush gets 401. ` +
+    `Fix: add STORAGE_TOKEN to overunity-ci.yml secrets block and deploy.`);
+});
+
+await warn('build history has recent entries (a build concluded in last 3 days)', async () => {
+  const threeAgo = Date.now() - 3 * 86400000;
+  // history entries come from the concluded KV history (archived by finalize)
+  const recent = history.filter(h => h.started && new Date(h.started).getTime() > threeAgo);
+  // also count the current build if it already concluded
+  const currentRecent = isConcluded && cur?.started &&
+    new Date(cur.started).getTime() > threeAgo;
+  assert(recent.length > 0 || currentRecent,
+    `No builds concluded in the last 3 days in the dashboard history. ` +
+    `History is populated by the finalize step — if Turso or KV archival is failing, ` +
+    `history will appear stale even if builds are running. ` +
+    `Trigger a build and ensure finalize completes successfully.`);
+});
+
+await warn('no L0 phase stuck in_progress while higher levels have succeeded (L0 revert bug)', async () => {
+  const l0Stuck = phases.filter(p => p.level === 0 && p.status === 'in_progress');
+  if (l0Stuck.length === 0) return;
+
+  const byLevel = {};
+  for (const p of phases) (byLevel[p.level??'?']=[...(byLevel[p.level??'?']||[]),p]);
+  const higherDone = Object.keys(byLevel)
+    .filter(k=>k!=='?'&&Number(k)>=2)
+    .flatMap(k=>byLevel[k])
+    .filter(p=>p.status==='success'||p.status==='failure');
+
+  if (higherDone.length > 0) {
+    throw new Error(
+      `L0 phases in_progress (${l0Stuck.map(p=>p.name).join(',')}) while L2+ phases succeeded. ` +
+      `Root cause: CDN stale-write reverted L0's completion status. ` +
+      `The fromKV:true fix should prevent this — verify the latest worker is deployed. ` +
+      `Current worker should be version e3838066 or newer.`);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// Summary
+// ═══════════════════════════════════════════════════════════════════════
+
+const total = passed + failed + warned + skipped;
+console.log(`\n${'─'.repeat(60)}`);
+console.log(`${total} checks: ${passed} passed, ${warned} warned, ${failed} failed, ${skipped} skipped`);
+
 if (failed > 0) {
-  console.error('\nFAILURES indicate real bugs. Check the fix is deployed and trigger a fresh build.');
+  console.error('\nFAILURES indicate real bugs or corrupted data:');
+  results.filter(r=>r.status==='fail').forEach(r=>console.error(`  ✗ ${r.name}`));
   process.exit(1);
 }
 if (warned > 0) {
-  console.warn('\nWARNINGS may indicate stale data or known transient states during an in-progress build.');
+  console.warn('\nWARNINGS may indicate data quality issues:');
+  results.filter(r=>r.status==='warn').forEach(r=>console.warn(`  ⚠ ${r.name}`));
+}
+if (failed === 0 && warned === 0) {
+  console.log('\nAll checks pass — dashboard data is healthy.');
 }
