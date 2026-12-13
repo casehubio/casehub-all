@@ -455,6 +455,149 @@ await test('stale cache on /phases does not wipe compile data written by earlier
   assert(eidos?.test_duration_s === 90, `eidos test_duration_s missing`);
 });
 
+// ── L0 platform status not reverted by L1 stale-cache write ──────────────────
+//
+// Exact production regression: L0 "Prepare + base build" sets platform:success in KV
+// (13:41:11). L1 test job runs minutes later and its /phases batch hits a Cloudflare
+// PoP whose CDN cache still has platform:in_progress (from the init write). Without
+// fromKV:true the L1 batch merges onto the stale state and writes platform:in_progress
+// back to KV — platform stays brown on the dashboard for the entire build.
+
+console.log('\nL0 platform status regression (platform:success must survive L1 batch):');
+
+await test('platform:success written by L0 batch not reverted to in_progress by L1 stale-cache batch', async () => {
+  // Mirrors the exact casehub-all build sequence:
+  // 1. Init — all phases pending (including platform at L0)
+  // 2. L0 "Prepare + base build" sets platform:success via /phases
+  // 3. L1 test batch hits a PoP with stale CDN cache (platform still in_progress)
+  //    → without fix: platform reverts to in_progress in KV
+  //    → with fix (fromKV:true): reads fresh KV, platform stays success
+
+  const { worker, mockCache } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+  const CACHE_KEY = `https://casehub-ci-dashboard.casehub.workers.dev/_/${PREFIX}current`;
+
+  // Init — all phases pending
+  const initCurrent = {
+    run_id: 50001,
+    phases: [
+      { name: 'platform', status: 'pending', level: 0 },
+      { name: 'ledger',   status: 'pending', level: 1 },
+      { name: 'eidos',    status: 'pending', level: 1 },
+    ],
+  };
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/progress',
+    { current: initCurrent, history: [] },
+    { 'authorization': 'Bearer test-token', 'x-init': 'true', 'x-run-id': '50001' }), env);
+
+  // L0 "Prepare + base build" completes — sets platform:success
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'platform', status: 'success', duration_s: 211 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '50001' }), env);
+
+  // Verify L0 write landed in KV
+  const afterL0 = JSON.parse(kv._store.get(PREFIX + 'current'));
+  assert(afterL0.phases.find(p => p.name === 'platform')?.status === 'success',
+    'L0 write did not set platform:success');
+  assert(afterL0.phases.find(p => p.name === 'platform')?.duration_s === 211,
+    'L0 write missing duration_s');
+
+  // Stale PoP CDN cache: pre-L0 init state (platform still in_progress or pending)
+  // This is what a Cloudflare PoP that missed the L0 write would serve from cache
+  const stalePlatformInProgress = {
+    run_id: 50001,
+    phases: [
+      { name: 'platform', status: 'in_progress', level: 0 },  // ← the stale state
+      { name: 'ledger',   status: 'pending',     level: 1 },
+      { name: 'eidos',    status: 'pending',     level: 1 },
+    ],
+  };
+  mockCache._store.set(CACHE_KEY, new Response(JSON.stringify(stalePlatformInProgress), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+  }));
+
+  // L1 test batch arrives on the stale PoP — only carries L1 test data, not L0
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ledger', test_status: 'success', test_duration_s: 394, tests_run: 2446 },
+     { name: 'eidos',  test_status: 'success', test_duration_s: 195, tests_run: 6002 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '50001' }), env);
+
+  const final = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const platform = final.phases.find(p => p.name === 'platform');
+  const ledger   = final.phases.find(p => p.name === 'ledger');
+
+  // Platform must NOT have been reverted
+  assert(platform?.status === 'success',
+    `BUG: platform reverted from success → ${platform?.status} by L1 stale-cache batch`);
+  assert(platform?.duration_s === 211,
+    `BUG: platform duration_s lost — got ${platform?.duration_s}`);
+
+  // L1 test data must also be present
+  assert(ledger?.test_duration_s === 394, `ledger test_duration_s missing`);
+  assert(ledger?.tests_run === 2446, `ledger tests_run missing`);
+});
+
+await test('phase status is forward-only: success/failure cannot revert to in_progress or pending', async () => {
+  // Guards the invariant: once a phase reaches a terminal state (success/failure),
+  // no /phases write — even one reading stale state — may walk it back.
+  // Without the CDN cache fix, a stale-PoP write could reset ANY phase.
+
+  const { worker, mockCache } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+  const CACHE_KEY = `https://casehub-ci-dashboard.casehub.workers.dev/_/${PREFIX}current`;
+
+  // Build state after L0 and L1 compile have finished
+  const postCompileState = {
+    run_id: 50002,
+    phases: [
+      { name: 'platform', status: 'success',     level: 0, duration_s: 211 },
+      { name: 'ledger',   status: 'success',     level: 1, duration_s: 32  },
+      { name: 'engine',   status: 'in_progress', level: 3 },
+    ],
+  };
+  kv._store.set(PREFIX + 'current', JSON.stringify(postCompileState));
+
+  // Stale PoP cache: older snapshot where platform and ledger are still pending
+  const staleSnapshot = {
+    run_id: 50002,
+    phases: [
+      { name: 'platform', status: 'pending',     level: 0 },
+      { name: 'ledger',   status: 'pending',     level: 1 },
+      { name: 'engine',   status: 'in_progress', level: 3 },
+    ],
+  };
+  mockCache._store.set(CACHE_KEY, new Response(JSON.stringify(staleSnapshot), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+  }));
+
+  // Downstream batch arrives on stale PoP carrying only engine data
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'engine', status: 'success', duration_s: 142 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '50002' }), env);
+
+  const final = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const platform = final.phases.find(p => p.name === 'platform');
+  const ledger   = final.phases.find(p => p.name === 'ledger');
+  const engine   = final.phases.find(p => p.name === 'engine');
+
+  assert(platform?.status === 'success',
+    `platform reverted: ${platform?.status}`);
+  assert(platform?.duration_s === 211,
+    `platform duration_s lost: ${platform?.duration_s}`);
+  assert(ledger?.status === 'success',
+    `ledger reverted: ${ledger?.status}`);
+  assert(ledger?.duration_s === 32,
+    `ledger duration_s lost: ${ledger?.duration_s}`);
+  assert(engine?.status === 'success',
+    `engine should be success after its own batch: ${engine?.status}`);
+  assert(engine?.duration_s === 142,
+    `engine duration_s missing: ${engine?.duration_s}`);
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

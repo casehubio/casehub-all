@@ -10,7 +10,8 @@
     "test": "node test-worker.mjs && node test-worker-integration.mjs",
     "test:static": "node test-worker.mjs",
     "test:integration": "node test-worker-integration.mjs",
-    "test:visual": "node test-dashboard-visual.mjs"
+    "test:visual": "node test-dashboard-visual.mjs",
+    "test:live": "node test-dashboard-live.mjs"
   },
   "devDependencies": {
     "playwright": "^1.40.0",
