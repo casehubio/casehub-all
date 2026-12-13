@@ -70,10 +70,10 @@ a:hover { text-decoration: underline; }
 .phase.verified { background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.25); }
 .phase.verified .name { color: var(--blue); }
 .phase.skipped { background: rgba(107,114,128,0.03); border: 1px dashed rgba(107,114,128,0.12); color: var(--dim); }
-.phase.testing { background: #2563eb22; border: 2px solid #2563eb; animation: testing-pulse 2s ease-in-out infinite; position: relative; }
-.phase.testing.has-results { border-color: #f59e0b; }
+.phase.testing { background: rgba(168,85,247,0.15); border: 2px solid rgba(168,85,247,0.6); animation: testing-pulse 2s ease-in-out infinite; position: relative; }
+.phase.testing .name { color: var(--purple); }
 @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.5} }
-@keyframes testing-pulse { 0%,100%{border-color:#2563eb}50%{border-color:#f59e0b} }
+@keyframes testing-pulse { 0%,100%{border-color:rgba(168,85,247,0.6)}50%{border-color:rgba(168,85,247,1)} }
 .test-progress { position: absolute; bottom: 0; left: 0; height: 3px; transition: width 0.5s ease; }
 .fail-detail { color: var(--red); font-size: 8px; font-weight: 600; margin-top: 1px; }
 
