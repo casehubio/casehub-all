@@ -136,14 +136,8 @@ await test('no phase has test_duration_s without test_status', async () => {
 });
 
 await warn('no phase has test_status:success with zero tests_run (unless known no-test repo)', async () => {
-  // Skip frontend/npm modules that run Surefire on zero Java test classes — the
-  // test runner succeeds (exit 0) but no test results are emitted. These repos
-  // are frontend-only; 0 is correct, not a reporting bug.
-  const KNOWN_ZERO_TEST_REPOS = new Set(['casehub-mosaic']);
   const bad = phases.filter(p =>
-    p.test_status === 'success' &&
-    p.tests_run != null && p.tests_run === 0 &&
-    !KNOWN_ZERO_TEST_REPOS.has(p.name)
+    p.test_status === 'success' && p.tests_run != null && p.tests_run === 0
   );
   assert(bad.length === 0,
     `Phases show test_status:success but tests_run=0: ${bad.map(p => p.name).join(', ')} — ` +
@@ -296,14 +290,13 @@ await warn('test slice phases (*-tests-*) must have test data when success', asy
     slicePattern.test(p.name) &&
     p.tests_run == null &&
     p.test_duration_s == null &&
-    p.duration_s == null &&
-    p.updated != null   // ghost phases (resolved by resolveStalePhases, no real job) have no `updated`
+    p.duration_s == null
   );
 
   assert(emptySlices.length === 0,
-    `Test slice phases with real job updates but no test data (batch rejected with 401/409?): ` +
+    `Test slice phases with no data (data loss event — batch likely rejected with 401/409): ` +
     `${emptySlices.map(p => `${p.name}(L${p.level})`).join(', ')}. ` +
-    `Likely cause: CI_DASHBOARD_TOKEN changed during build.`);
+    `Likely cause: CI_DASHBOARD_TOKEN changed during build, or test slice job race condition.`);
 });
 
 // ── Summary ───────────────────────────────────────────────────────────────────
