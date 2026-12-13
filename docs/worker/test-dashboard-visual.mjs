@@ -340,6 +340,153 @@ await test('dashboard polls casehub-all-test via ?worker=, never production case
   if (prodPolled) throw new Error('Dashboard polled production casehub-all — topology leak');
 });
 
+// ── 7. L0 in_progress renders amber while L1 shows success ───────────────────
+//
+// During an active build, L0 (platform) may legitimately still be in_progress
+// (e.g., running tests) while L1 compilation has succeeded using cached
+// L0 artifacts. The dashboard must render L0 as amber (.phase.in_progress)
+// and L1 as green (.phase.success) — not collapse both to the same color.
+
+console.log('\nL0 amber / L1 green (active build state):');
+
+await test('L0 in_progress renders amber while L1 success renders green', async () => {
+  await injectState({
+    current: {
+      run_id: 99990006,
+      repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date().toISOString(), commit: 'vis006',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'in_progress', level: 0, started: new Date().toISOString() },
+        { name: 'ledger',   status: 'success',     level: 1, duration_s: 32 },
+        { name: 'eidos',    status: 'success',     level: 1, duration_s: 28 },
+        { name: 'engine',   status: 'pending',     level: 3 },
+      ],
+    },
+    history: [],
+  }, 99990006);
+  await sleep(2000);
+  await loadPage(page, 'l0-amber-l1-green');
+  await sleep(500);
+
+  // L0 platform must render amber (in_progress = running)
+  const platformInProgress = await page.locator('.phase.in_progress').filter({ hasText: 'platform' }).count();
+  if (platformInProgress === 0)
+    throw new Error('platform (L0) should render as .phase.in_progress (amber) during active build');
+
+  // L0 must NOT show success while in_progress
+  const platformSuccess = await page.locator('.phase.success').filter({ hasText: 'platform' }).count();
+  if (platformSuccess > 0)
+    throw new Error('platform (L0) should NOT render as .phase.success while build is in_progress');
+
+  // L1 phases must render green (success)
+  const ledgerSuccess = await page.locator('.phase.success').filter({ hasText: 'ledger' }).count();
+  if (ledgerSuccess === 0)
+    throw new Error('ledger (L1) should render as .phase.success');
+});
+
+// ── 8. Concluded build: in_progress phase must render as success ──────────────
+//
+// After the build concludes, the dashboard JS converts any phase still
+// showing in_progress or pending to success (line 918 in index.html):
+//   if(ctx.conclusion && displayStatus==='in_progress') displayStatus='success'
+//
+// This is what SHOULD happen when the CDN stale-write bug reverts platform
+// back to in_progress after conclusion — the browser must display it correctly.
+
+console.log('\nConcluded build: in_progress must display as success:');
+
+await test('concluded build: platform in_progress in KV renders as .phase.success, not .phase.in_progress', async () => {
+  await injectState({
+    current: {
+      run_id: 99990007,
+      repo: 'casehubio/casehub-all', conclusion: 'success',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis007',
+      branch: 'main', run_url: '',
+      phases: [
+        // platform stuck in_progress in KV (CDN stale-write regression symptom)
+        { name: 'platform', status: 'in_progress', level: 0 },
+        { name: 'ledger',   status: 'success',     level: 1, duration_s: 32 },
+        { name: 'engine',   status: 'success',     level: 3, duration_s: 142 },
+      ],
+    },
+    history: [],
+  }, 99990007);
+  await sleep(2000);
+  await loadPage(page, 'concluded-in-progress');
+  await sleep(500);
+
+  // After conclusion, the JS must convert in_progress → success for display
+  const platformInProgress = await page.locator('.phase.in_progress').filter({ hasText: 'platform' }).count();
+  if (platformInProgress > 0)
+    throw new Error(
+      'BUG: platform shows .phase.in_progress (amber) after build concluded — ' +
+      'JS conversion from in_progress → success not working, or stale KV state not handled'
+    );
+
+  const platformSuccess = await page.locator('.phase.success').filter({ hasText: 'platform' }).count();
+  if (platformSuccess === 0)
+    throw new Error('platform should render as .phase.success after build concluded');
+});
+
+// ── 9. Both compile (blue) and test (purple) bars show when both present ──────
+//
+// When a phase has both duration_s (compile) and test_duration_s (test),
+// both timing bars must be visible. The CDN stale-write regression causes
+// duration_s to be wiped while test_duration_s survives — resulting in
+// purple but no blue. This test injects healthy data and verifies both bars.
+
+console.log('\nBoth compile and test timing bars visible:');
+
+await test('phase with both duration_s and test_duration_s shows blue and purple bars', async () => {
+  await injectState({
+    current: {
+      run_id: 99990008,
+      repo: 'casehubio/casehub-all', conclusion: 'success',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis008',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+        // ledger has BOTH compile and test timing (healthy state)
+        { name: 'ledger', status: 'success', level: 1,
+          duration_s: 32,
+          test_status: 'success', test_duration_s: 394, tests_run: 2446,
+          started: new Date(Date.now() - 3500000).toISOString(),
+          ended: new Date(Date.now() - 3400000).toISOString(),
+        },
+        { name: 'engine', status: 'success', level: 3, duration_s: 142 },
+      ],
+    },
+    history: [],
+  }, 99990008);
+  await sleep(2000);
+  await loadPage(page, 'both-bars');
+  await sleep(500);
+
+  // Both blue (compile) and purple (test) bars must appear for ledger
+  const compileBar = await page.locator('.timing-split-compile').count();
+  const testBar    = await page.locator('.timing-split-test').count();
+  if (compileBar === 0)
+    throw new Error('Blue (compile) timing bar missing — duration_s not rendered');
+  if (testBar === 0)
+    throw new Error('Purple (test) timing bar missing — test_duration_s not rendered');
+
+  // Also verify via data: no phase has purple without blue
+  const dataCheck = await page.evaluate(() => {
+    const phases = window._data?.current?.phases || [];
+    return phases.filter(p =>
+      p.test_duration_s != null && p.test_status === 'success' &&
+      (p.duration_s == null || p.duration_s === 0)
+    ).map(p => p.name);
+  });
+  if (dataCheck.length > 0)
+    throw new Error(
+      `CDN stale-write residue: phases have test timing but no compile timing: ${dataCheck.join(', ')}`
+    );
+});
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 await cleanup();
@@ -355,7 +502,8 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   if (!r.ok) throw new Error(`Failed to query production topology: ${r.status}`);
   const data = await r.json();
   const prodRunId = data.current?.run_id;
-  const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005];
+  const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
+                        99990006, 99990007, 99990008];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }
