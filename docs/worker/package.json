@@ -2,11 +2,14 @@
   "name": "casehub-ci-dashboard-worker",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "predeploy": "node test-worker.mjs",
+    "predeploy": "node test-worker.mjs && node test-worker-integration.mjs",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
-    "test": "node test-worker.mjs"
+    "test": "node test-worker.mjs && node test-worker-integration.mjs",
+    "test:static": "node test-worker.mjs",
+    "test:integration": "node test-worker-integration.mjs"
   },
   "devDependencies": {
     "wrangler": "^4"
