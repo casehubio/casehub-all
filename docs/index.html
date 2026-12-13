@@ -43,10 +43,11 @@ a:hover { text-decoration: underline; }
 .failure-banner .detail { font-size: 11px; color: var(--muted); }
 .card.failed-build { border-color: var(--red); background: rgba(239,68,68,0.04); }
 
-.pipe { margin: 8px 0; padding-left: 28px; position: relative; }
+.pipe { margin: 8px 0; padding-left: 56px; position: relative; }
 .pipe-level { position: relative; }
 .pipe-level > .pipe-row { width: 100%; }
-.lvl-tag { position: absolute; left: -28px; top: 50%; transform: translateY(-50%); width: 22px; font-size: 8px; font-weight: 700; color: var(--muted); text-align: right; letter-spacing: -0.3px; }
+.lvl-tag { position: absolute; left: -56px; top: 0; bottom: 0; width: 52px; display: flex; flex-direction: row; align-items: stretch; gap: 2px; }
+.lvl-id { flex: 0 0 12px; display: flex; align-items: center; justify-content: flex-end; font-size: 8px; font-weight: 700; color: var(--muted); letter-spacing: -0.3px; }
 .pipe-row { margin-bottom: 2px; }
 .pipe-full { display: flex; }
 .pipe-full .phase { flex: 1; }
@@ -57,8 +58,8 @@ a:hover { text-decoration: underline; }
 .pipe-fan::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; border-top: 1px solid var(--dim); }
 .pipe-fan::after { content: ''; position: absolute; top: 0; left: 50%; width: 1px; height: 100%; background: var(--dim); }
 
-.phase { padding: 5px 4px; border-radius: 5px; text-align: center; font-size: 10px; cursor: pointer; transition: transform 0.1s; }
-.phase:hover { transform: scale(1.02); }
+.phase { padding: 5px 4px; border-radius: 5px; text-align: center; font-size: 10px; cursor: pointer; transition: box-shadow 0.1s; position: relative; overflow: hidden; z-index: 0; }
+.phase:hover { box-shadow: 0 0 0 1.5px rgba(255,255,255,0.3); z-index: 1; }
 .phase .name { font-weight: 600; margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
 .phase .info { color: var(--muted); font-size: 9px; line-height: 1.3; }
 .phase.success { background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.25); }
@@ -337,6 +338,16 @@ a:hover { text-decoration: underline; }
   .ev-type { min-width: 70px; font-size: 9px; }
   .ev-ts { width: 48px; font-size: 9px; }
 }
+.timing-pill-row { display: flex; gap: 4px; margin-bottom: 8px; }
+.timing-pill { padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); color: var(--muted); background: transparent; font-family: inherit; }
+.timing-pill.active { background: var(--surface2); color: var(--text); border-color: var(--dim); }
+.timing-pill:hover:not(.active) { border-color: var(--dim); }
+.timing-split { position: absolute; right: 0; top: 0; bottom: 0; width: 46px; display: flex; flex-direction: column; overflow: hidden; pointer-events: none; }
+.timing-split-compile { background: rgba(59,130,246,0.6); display: flex; align-items: center; justify-content: center; font-size: 7px; color: rgba(255,255,255,0.95); white-space: nowrap; overflow: hidden; padding: 0 2px; }
+.timing-split-test { background: rgba(168,85,247,0.6); display: flex; align-items: center; justify-content: center; font-size: 7px; color: rgba(255,255,255,0.95); white-space: nowrap; overflow: hidden; padding: 0 2px; }
+.lvl-bar { flex: 1; border-radius: 3px 0 0 3px; overflow: hidden; display: flex; flex-direction: column; }
+.lvl-compile { display: flex; align-items: center; justify-content: flex-end; padding-right: 3px; background: rgba(59,130,246,0.6); font-size: 7px; color: rgba(255,255,255,0.95); white-space: nowrap; overflow: hidden; }
+.lvl-test { display: flex; align-items: center; justify-content: flex-end; padding-right: 3px; background: rgba(168,85,247,0.6); font-size: 7px; color: rgba(255,255,255,0.95); white-space: nowrap; overflow: hidden; }
 </style>
 </head>
 <body>
@@ -741,6 +752,7 @@ async function timedFetch(url){
 
 // ── Previous state for transition detection ───────────────────────
 let prevPhaseStates={};
+let _timingPill = 'both'; // 'both' | 'compile' | 'test'
 
 function detectTransitions(phases){
   (phases||[]).forEach(p=>{
@@ -864,6 +876,12 @@ document.addEventListener('mouseleave', () => {
 }, true);
 
 // ── Pipeline renderer ─────────────────────────────────────────────
+function setTimingPill(pill) {
+  _timingPill = pill;
+  const cur = window._data?.current;
+  if (cur) renderPipe(cur.phases, 'cur-pipe', 'showDetail', cur);
+  // History entry pipelines re-render on next full refresh automatically.
+}
 function findPhaseLevel(name){
   if(!window._pipeline)return -1;
   return window._pipeline.levels.findIndex(lv=>{
@@ -891,7 +909,7 @@ function highestActiveLevel(phases){
   });
   return highest;
 }
-function phaseBox(p,clickFn,run){
+function phaseBox(p,clickFn,run,isLeftmost=false){
   if(!p){console.warn('Phase not found in API data');return'<div class="phase pending"><div class="name">?</div></div>';}
   const ctx=run||window._currentRun;
   const isResumed=ctx&&ctx.resume_from;
@@ -912,6 +930,22 @@ function phaseBox(p,clickFn,run){
   const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
   if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':'failure';
+  // Timing panel — proportional volume bar on right, horizontal text, compile (blue) + test (purple)
+  let timingPanel='';
+  const cs=p.duration_s,ts=p.test_duration_s;
+  if(cs!=null||ts!=null){
+    const showC=cs!=null&&(_timingPill==='both'||_timingPill==='compile');
+    const showT=ts!=null&&(_timingPill==='both'||_timingPill==='test');
+    if(showC||showT){
+      const compileS=cs??0,testS=ts??0,total=(showC?compileS:0)+(showT?testS:0);
+      const compilePct=total>0?((compileS/total)*100).toFixed(1):100;
+      const testPct=total>0?((testS/total)*100).toFixed(1):100;
+      timingPanel=`<div class="timing-split">`+
+        (showC?`<div class="timing-split-compile" style="height:${showT?compilePct+'%':'100%'}">${fmt(cs)}</div>`:'')+
+        (showT?`<div class="timing-split-test" style="height:${showC?testPct+'%':'100%'}">${fmt(ts)}</div>`:'')+
+        `</div>`;
+    }
+  }
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
   if(p.tests_run!=null)parts.push(p.tests_run+' tests');
@@ -927,73 +961,83 @@ function phaseBox(p,clickFn,run){
     (p.tests_run>0?`<div class="test-progress" style="width:${p.tests_failed>0?Math.round((1-p.tests_failed/p.tests_run)*100):100}%;background:${p.tests_failed>0?'#ef4444':'#22c55e'}"></div>`:'')
   ):'';
   const testingClass=isTesting&&p.tests_run>0?' has-results':'';
-  return`<div class="phase ${displayStatus}${testingClass}" ${clickFn?`onclick="${clickFn}('${p.name}')"`:''}>`+
+  const cardStyle=timingPanel?`padding-right:50px${isLeftmost?';border-radius:0 5px 5px 0':''}`:''
+  return`<div class="phase ${displayStatus}${testingClass}"${cardStyle?` style="${cardStyle}"`:''} ${clickFn?`onclick="${clickFn}('${p.name}')"`:''}>`+
     `<div class="name">${p.name}</div>`+
-    `<div class="info">${label||dur||'—'}</div>`+
+    `<div class="info">${label||(timingPanel?'':dur)||'—'}</div>`+
     (parts.length?`<div class="info">${parts.join(' · ')}</div>`:'')+
     (locStr?`<div class="info loc-info">${locStr}</div>`:'')+
     testingExtra+
-    (p.test_status?`<div class="info" style="color:${p.test_status==='success'?'var(--green)':'var(--red)'}">test: ${p.test_status}${p.test_duration_s!=null?' '+fmt(p.test_duration_s):''}</div>`:'')+
+    (p.test_status?`<div class="info" style="color:${p.test_status==='success'?'var(--green)':'var(--red)'}">test: ${p.test_status}${(!timingPanel&&p.test_duration_s!=null)?' '+fmt(p.test_duration_s):''}</div>`:'')+
     (p.test_status==='failure'&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
      p.test_status==='failure'&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:
      p.status==='failure'&&!p.test_status&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
      p.status==='failure'&&!p.test_status&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:'')+
     (p.status==='failure'&&p.timeouts?`<div class="fail-detail">⏱ timeout</div>`:'')+
     (healed?`<div class="info" style="color:var(--yellow)">🔧</div>`:'')+
+    timingPanel+
     `</div>`;
 }
 
 function renderPipe(phases,id,clickFn,run){
   const el=document.getElementById(id);if(!el||!window._pipeline)return;
   const m={};(phases||[]).forEach(p=>m[p.name]=p);
+  const pillRow=`<div class="timing-pill-row">`+
+    `<button class="timing-pill${_timingPill==='both'?' active':''}" onclick="setTimingPill('both')">Both</button>`+
+    `<button class="timing-pill${_timingPill==='compile'?' active':''}" onclick="setTimingPill('compile')">Compile</button>`+
+    `<button class="timing-pill${_timingPill==='test'?' active':''}" onclick="setTimingPill('test')">Test</button>`+
+    `</div>`;
   const tall=(groups)=>[...groups].sort((a,b)=>b.length-a.length);
   const row=(content,cls='pipe-full')=>`<div class="pipe-row ${cls}">${content}</div>`;
   const conn='<div class="pipe-connector"></div>';
   const fan='<div class="pipe-fan"></div>';
-  const grp=(g)=>`<div style="flex:1;display:flex;flex-direction:column;gap:2px">${g.map(r=>phaseBox(r,clickFn,run)).join('')}</div>`;
-  const lvlDur=(levelPhases,run)=>{
-    const isDone=run&&run.conclusion;
-    const anyActive=!isDone&&levelPhases.some(p=>p&&(p.status==='in_progress'||p.test_status==='in_progress'));
-    if(anyActive){const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());return starts.length?'⏱ '+ago(new Date(Math.min(...starts)).toISOString()):'';}
-    const starts=levelPhases.filter(p=>p&&p.started).map(p=>new Date(p.started).getTime());
-    const ends=levelPhases.filter(p=>p&&p.ended).map(p=>new Date(p.ended).getTime());
-    const compileWall=(starts.length&&ends.length)?Math.round((Math.max(...ends)-Math.min(...starts))/1000):Math.max(0,...levelPhases.filter(p=>p&&p.duration_s!=null).map(p=>p.duration_s));
-    const maxTest=Math.max(0,...levelPhases.filter(p=>p&&p.test_duration_s!=null).map(p=>p.test_duration_s));
-    const total=compileWall+maxTest;
-    return total>0?fmt(total):'';
+  const grp=(g,isLeft=false)=>`<div style="flex:1;display:flex;flex-direction:column;gap:3px">${g.map(r=>phaseBox(r,clickFn,run,isLeft)).join('')}</div>`;
+  const lvl=(label,content,levelPhases,cls='pipe-full')=>{
+    let lvlBarHtml='';
+    if(levelPhases&&levelPhases.length){
+      const maxC=Math.max(0,...levelPhases.filter(Boolean).map(p=>p.duration_s??0));
+      const maxT=Math.max(0,...levelPhases.filter(Boolean).map(p=>p.test_duration_s??0));
+      const showC=maxC>0&&(_timingPill==='both'||_timingPill==='compile');
+      const showT=maxT>0&&(_timingPill==='both'||_timingPill==='test');
+      if(showC||showT){
+        const total=(showC?maxC:0)+(showT?maxT:0);
+        const compilePct=total>0?((maxC/total)*100).toFixed(1):100;
+        const testPct=total>0?((maxT/total)*100).toFixed(1):100;
+        lvlBarHtml=`<div class="lvl-bar">`+
+          (showC?`<div class="lvl-compile" style="height:${showT?compilePct+'%':'100%'}">${fmt(maxC)}</div>`:'')+
+          (showT?`<div class="lvl-test" style="height:${showC?testPct+'%':'100%'}">${fmt(maxT)}</div>`:'')+
+          `</div>`;
+      }
+    }
+    return`<div class="pipe-level"><span class="lvl-tag"><span class="lvl-id">${label}</span>${lvlBarHtml}</span><div class="pipe-row ${cls}">${content}</div></div>`;
   };
-  const lvlPhases=(level)=>{
-    const nameMap=level.names||{};
-    const names=new Set();
-    if(level.base)names.add(level.base);
-    if(level.convergence)names.add(level.convergence);
-    for(const s of level.stacks){if(Array.isArray(s))s.forEach(n=>names.add(nameMap[n]||n));else names.add(s.name||s.repos?.[0]);}
-    return[...names].map(n=>m[n]).filter(Boolean);
-  };
-  const lvl=(label,content,cls='pipe-full',dur='')=>`<div class="pipe-level"><span class="lvl-tag">${label}${dur?' <span style="font-size:0.85em;opacity:0.8;font-weight:400">'+dur+'</span>':''}</span><div class="pipe-row ${cls}">${content}</div></div>`;
 
   let html='<div class="pipe">';
   window._pipeline.levels.forEach((level,i)=>{
     if(i>0) html+=conn;
     const nameMap=level.names||{};
     const stacks=level.stacks.map(s=>Array.isArray(s)?s.map(n=>m[nameMap[n]||n]):[m[s.name]||m[s.repos?.[0]]].filter(Boolean));
-    const dur=lvlDur(lvlPhases(level),run);
     const sorted=stacks.length>1?tall(stacks):stacks;
+    const levelPhases=[
+      level.base?m[level.base]:null,
+      ...stacks.flat(2),
+      level.convergence?m[level.convergence]:null
+    ].filter(Boolean);
     if(level.base){
-      html+=lvl(level.id,phaseBox(m[level.base],clickFn,run),'pipe-full',dur);
+      html+=lvl(level.id,phaseBox(m[level.base],clickFn,run,true),levelPhases);
       html+=fan;
-      html+=row(sorted.map(s=>s.length>1?grp(s):phaseBox(s[0],clickFn,run)).join(''),'pipe-parallel');
+      html+=row(sorted.map((s,i)=>s.length>1?grp(s,i===0):phaseBox(s[0],clickFn,run,i===0)).join(''),'pipe-parallel');
       html+=fan;
-      if(level.convergence){html+=row(phaseBox(m[level.convergence],clickFn,run));}
+      if(level.convergence){html+=row(phaseBox(m[level.convergence],clickFn,run,true));}
     }else if(stacks.length>=3){
-      html+=lvl(level.id,sorted.map(s=>grp(s)).join(''),'pipe-parallel',dur);
+      html+=lvl(level.id,sorted.map((s,i)=>grp(s,i===0)).join(''),levelPhases,'pipe-parallel');
     }else if(stacks.length===2){
-      html+=lvl(level.id,sorted.map(s=>grp(s)).join(''),'pipe-parallel',dur);
+      html+=lvl(level.id,sorted.map((s,i)=>grp(s,i===0)).join(''),levelPhases,'pipe-parallel');
     }else{
-      html+=lvl(level.id,grp(sorted[0]),'pipe-full',dur);
+      html+=lvl(level.id,grp(sorted[0],true),levelPhases);
     }
   });
-  el.innerHTML=html+'</div>';
+  el.innerHTML=pillRow+html+'</div>';
 }
 
 // ── Detail panel ──────────────────────────────────────────────────
@@ -1044,21 +1088,10 @@ function renderCurrent(cur,hist){
   }
   banner.style.display='none';
   const fail=cur.phases.some(p=>p.status==='failure');
-  const buildDur=(()=>{
-    if(cur.duration_s)return fmt(cur.duration_s);
-    const isDone=cur.conclusion||(cur.phases||[]).every(p=>p.status==='success'||p.status==='failure'||p.status==='cancelled');
-    if(isDone&&hist?.length&&hist[0].run_id===cur.run_id&&hist[0].duration_s)return fmt(hist[0].duration_s);
-    if(!cur.started)return'';
-    if(isDone){
-      return'';
-    }
-    return'⏱ '+ago(cur.started);
-  })();
   sec.innerHTML=`<div class="card${fail?' failed-build':''}"><h2>Current Build</h2>`+
     `<div class="run-meta"><a href="${cur.run_url}" target="_blank">Run #${cur.run_id}</a>`+
     `<span style="color:var(--muted)">${cur.commit||''}</span>`+
     `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`+
-    (buildDur?`<span style="font-weight:600">${buildDur}</span>`:'')+
     (fail?'<span class="badge failed">FAILED</span>':'')+
     ((cur.build_mode||cur.test_mode)&&(cur.build_mode||cur.test_mode)!=='full'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${(cur.build_mode||cur.test_mode)==='compile'?'compile only':(cur.build_mode||cur.test_mode)}</span>`:'')+
     (cur.resume_from?`<span class="badge resume">resumed from ${cur.resume_from}</span>`:'')+
