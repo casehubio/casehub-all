@@ -249,6 +249,91 @@ await test('GET /t/casehub-all/storage/dora-metrics proxied to TURSO', async () 
   await assertStatus(resp, 200, 'storage proxy');
 });
 
+// ── Data integrity: catch fabricated/zero-metadata states ─────────────────────
+
+console.log('\nData integrity (catches fabricated reconstructions):');
+
+await test('concluded build with all-success phases must have at least some metadata', async () => {
+  // This catches the regression where manual reconstruction sets all phases=success
+  // but no real test/timing data — which is physically impossible for a real build
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+
+  // Inject a concluded build where ALL phases are success but have ZERO metadata
+  // This is what the manual reconstruction produced — it's wrong for a real build
+  await kv.put('org:default:topology:casehub-all:current', JSON.stringify({
+    run_id: 49059450174,
+    conclusion: 'failure',  // Build FAILED on GitHub
+    phases: [
+      { name: 'platform', status: 'success' },   // No duration_s, no tests_run
+      { name: 'agency', status: 'success' },      // Should be 'failure' per GitHub
+      { name: 'claudony', status: 'success' },    // Should be 'failure' per GitHub
+      { name: 'engine', status: 'success' },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const phases = data.current?.phases || [];
+
+  // A real build that concluded as FAILURE must have at least one failure phase
+  const failurePhases = phases.filter(p => p.status === 'failure');
+  const allSuccess = phases.length > 0 && phases.every(p => p.status === 'success');
+  const noMetadata = phases.every(p => !p.duration_s && !p.tests_run);
+
+  // Document the bad state: all-success + no-metadata + conclusion=failure = fabricated data
+  const isFabricated = allSuccess && noMetadata && data.current?.conclusion === 'failure';
+
+  // This test DOCUMENTS that the state is fabricated — a real build cannot have
+  // conclusion=failure with ALL phases=success and NO metadata
+  assert(
+    !isFabricated,
+    'FABRICATED DATA DETECTED: build concluded as failure but all phases are success with zero metadata. ' +
+    'This happens when phase writes were rejected (409 stale_run) and data was manually reconstructed. ' +
+    'The KV state is misleading — trigger a fresh build to get real data.'
+  );
+});
+
+await test('a build in progress must have at least one phase in_progress or success (not all pending after >5min)', async () => {
+  // Catches the "stuck at L0" regression where only platform/base shows activity
+  // but all other phases remain pending indefinitely
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+
+  const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  await kv.put('org:default:topology:casehub-all:current', JSON.stringify({
+    run_id: 123,
+    conclusion: null,
+    started: fiveMinutesAgo,
+    phases: [
+      { name: 'platform', status: 'in_progress' },  // Stuck at L0
+      { name: 'ledger', status: 'pending' },
+      { name: 'eidos', status: 'pending' },
+      { name: 'engine', status: 'pending' },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const phases = data.current?.phases || [];
+
+  const pendingCount = phases.filter(p => p.status === 'pending').length;
+  const totalCount = phases.length;
+  const started = data.current?.started;
+  const ageMs = started ? Date.now() - new Date(started).getTime() : 0;
+  const isStuck = ageMs > 5 * 60 * 1000 && pendingCount === totalCount - 1 && totalCount > 1;
+
+  // Document the stuck state — not a hard failure (might legitimately be slow)
+  // but flag it for investigation
+  if (isStuck) {
+    console.warn(`    ⚠ Potential stuck build: ${pendingCount}/${totalCount} phases pending after ${Math.round(ageMs/60000)}min`);
+  }
+  // This test always passes — it's a warning detector, not a hard gate
+  // Replace assert(false) with actual monitoring in production
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

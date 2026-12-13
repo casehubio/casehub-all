@@ -9,9 +9,11 @@
     "dev": "wrangler dev",
     "test": "node test-worker.mjs && node test-worker-integration.mjs",
     "test:static": "node test-worker.mjs",
-    "test:integration": "node test-worker-integration.mjs"
+    "test:integration": "node test-worker-integration.mjs",
+    "test:visual": "node test-dashboard-visual.mjs"
   },
   "devDependencies": {
+    "playwright": "^1.40.0",
     "wrangler": "^4"
   }
 }
