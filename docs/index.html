@@ -932,7 +932,7 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   if(isResumed&&p.status==='success'&&p.cached)displayStatus='verified';
   const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
-  if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':'failure';
+  if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':p.test_status==='in_progress'?'testing':'failure';
   // Timing panel — proportional volume bar on right, horizontal text, compile (blue) + test (purple)
   let timingPanel='';
   const cs=p.duration_s,ts=p.test_duration_s;

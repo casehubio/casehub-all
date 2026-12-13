@@ -487,6 +487,71 @@ await test('phase with both duration_s and test_duration_s shows blue and purple
     );
 });
 
+// ── 10. Compile vs test visual distinction ────────────────────────────────────
+//
+// A phase in the compile step (status: in_progress) must render amber (.phase.in_progress).
+// A phase in the test step (status: success, test_status: in_progress) must render
+// blue (.phase.testing) — not red (.phase.failure) as the old bug caused.
+
+console.log('\nCompile vs test visual distinction:');
+
+await test('phase status:in_progress renders amber (.phase.in_progress = compiling)', async () => {
+  await injectState({
+    current: {
+      run_id: 99990009,
+      repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date().toISOString(), commit: 'vis009',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+        { name: 'ledger', status: 'in_progress', level: 1,
+          started: new Date().toISOString() },   // compile phase running
+      ],
+    },
+    history: [],
+  }, 99990009);
+  await sleep(2000);
+  await loadPage(page, 'compile-state');
+  await sleep(500);
+
+  const compilingAmber = await page.locator('.phase.in_progress').filter({ hasText: 'ledger' }).count();
+  if (compilingAmber === 0)
+    throw new Error('ledger compile phase should render as .phase.in_progress (amber)');
+
+  const wrongRed = await page.locator('.phase.failure').filter({ hasText: 'ledger' }).count();
+  if (wrongRed > 0)
+    throw new Error('ledger compile phase must NOT render as .phase.failure (red)');
+});
+
+await test('phase test_status:in_progress renders blue (.phase.testing = running tests)', async () => {
+  await injectState({
+    current: {
+      run_id: 99990010,
+      repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date().toISOString(), commit: 'vis010',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+        { name: 'ledger', status: 'success', level: 1, duration_s: 32,
+          test_status: 'in_progress',    // test phase running, compile done
+          test_started: new Date().toISOString() },
+      ],
+    },
+    history: [],
+  }, 99990010);
+  await sleep(2000);
+  await loadPage(page, 'testing-state');
+  await sleep(500);
+
+  const testingBlue = await page.locator('.phase.testing').filter({ hasText: 'ledger' }).count();
+  if (testingBlue === 0)
+    throw new Error('BUG: ledger test phase should render as .phase.testing (blue) but does not — test_status:in_progress is mapping to wrong displayStatus');
+
+  const wrongRed = await page.locator('.phase.failure').filter({ hasText: 'ledger' }).count();
+  if (wrongRed > 0)
+    throw new Error('BUG: ledger test phase renders as .phase.failure (red) — test_status:in_progress incorrectly maps to failure');
+});
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 await cleanup();
@@ -503,7 +568,7 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const data = await r.json();
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
-                        99990006, 99990007, 99990008];
+                        99990006, 99990007, 99990008, 99990009, 99990010];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }
