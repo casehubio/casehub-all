@@ -227,9 +227,9 @@ export default {
 
       if (key === 'progress') {
         const noCache = url.searchParams.get('nocache') === '1';
+        const cache = caches.default;
+        const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString(), { method: 'GET' });
         if (!noCache) {
-          const cache = caches.default;
-          const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString(), { method: 'GET' });
           const cached = await cache.match(cacheKey);
           if (cached) return cached;
         }
@@ -266,7 +266,7 @@ export default {
         const response = new Response(data, {
           headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
         });
-        await cache.put(cacheKey, response.clone());
+        if (!noCache) await cache.put(cacheKey, response.clone());
         return response;
       }
 
