@@ -130,12 +130,28 @@ async function test(name, fn) {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function loadPage(page, bust) {
-  // nocache=1 bypasses the per-PoP CDN cache on the worker's GET /progress endpoint,
-  // ensuring the browser always reads fresh KV state after each inject.
-  await page.goto(`${LOCAL_URL}?worker=${encodeURIComponent(TEST_WORKER_URL)}&nocache=1&v=${bust}&bust=${Date.now()}`);
+  // Intercept the browser's /progress fetch and serve it from Node.js using
+  // ?nocache=1 (fromKV: true). This bypasses Cloudflare's per-PoP edge CDN
+  // which may serve a stale cached response when the browser hits a different
+  // PoP from the one the inject wrote to. Without this, the browser can see
+  // stale data even after injectState has confirmed the KV is up-to-date.
+  await page.route(`**/${TOPOLOGY}/progress**`, async (route) => {
+    const data = await fetch(`${WORKER_URL}/t/${TOPOLOGY}/progress?nocache=1`)
+      .then(r => r.json())
+      .catch(() => null);
+    if (data) {
+      await route.fulfill({ json: data, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' } });
+    } else {
+      await route.continue();
+    }
+  });
+
+  await page.goto(`${LOCAL_URL}?worker=${encodeURIComponent(TEST_WORKER_URL)}&v=${bust}&bust=${Date.now()}`);
   // Wait for pipeline area or "no data" message to appear
   await page.waitForSelector('.pipe, [id*="current"]', { timeout: 15000 });
   await sleep(1500); // let JS settle
+
+  await page.unrouteAll();
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
@@ -206,33 +222,9 @@ await test('failure phases render as .failure class (red), not .success (green)'
     },
     history: [],
   }, 99990002);
-  await sleep(3000);
-
-  // Log what the browser's /progress fetch actually returns before loading the page
-  const preCheck = await fetch(`${WORKER_URL}/t/${TOPOLOGY}/progress?nocache=1`).then(r => r.json()).catch(() => ({}));
-  console.log('    pre-load KV state:', JSON.stringify({ runId: preCheck.current?.run_id, phases: preCheck.current?.phases?.map(p => p.name + ':' + p.status) }));
-
+  await sleep(2000);
   await loadPage(page, 'failure-phases');
-  // Wait until the failure-colored phase is actually visible — CDN cache on a fresh
-  // topology may need an extra poll cycle to serve the newly injected state.
-  await page.waitForSelector('.phase.failure', { timeout: 15000 }).catch(() => {});
-  await sleep(1000);
-
-  // Debug: capture what the page actually has for agency
-  const dbg = await page.evaluate(() => {
-    const phases = document.querySelectorAll('.phase');
-    const info = [];
-    phases.forEach(el => {
-      const name = el.querySelector('.name')?.textContent;
-      info.push({ name, classes: el.className });
-    });
-    return {
-      phasesRendered: info,
-      runId: window._data?.current?.run_id,
-      pipelineLevels: window._pipeline?.levels?.length,
-    };
-  });
-  console.log('    debug:', JSON.stringify(dbg));
+  await sleep(500);
 
   // Check agency has failure class
   const agencyFailure = await page.locator('.phase.failure').filter({ hasText: 'agency' }).count();
