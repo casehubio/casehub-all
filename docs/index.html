@@ -251,6 +251,7 @@ a:hover { text-decoration: underline; }
 .dora-delta .neutral { color: var(--muted); }
 .dora-label { font-size: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; margin-top: 2px; }
 .dora-sparkline { margin: 2px auto; display: block; }
+.dora-chart-row { margin-top: 8px; }
 
 .flaky-card { display: none; }
 .flaky-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -1498,23 +1499,50 @@ function renderDoraCard(data) {
       sparkKey: null, sparkColor: 'var(--yellow)' },
   ];
 
-  el.innerHTML = '<div class="dora-metrics">' + tiles.map((t, i) =>
+  el.innerHTML = '<div class="dora-metrics">' + tiles.map((t) =>
     '<div class="dora-tile">' +
       '<div class="dora-value">' + t.value + '</div>' +
       '<div class="dora-delta">' + t.delta + '</div>' +
-      (t.sparkKey ? '<canvas class="dora-sparkline" data-idx="' + i + '" width="60" height="16"></canvas>' : '<div style="height:16px"></div>') +
       '<div class="dora-label">' + t.label + '</div>' +
     '</div>'
   ).join('') + '</div>';
 
-  if (data.daily && data.daily.length >= 2) {
-    el.querySelectorAll('.dora-sparkline').forEach(canvas => {
-      const idx = parseInt(canvas.dataset.idx);
-      const key = tiles[idx].sparkKey;
-      if (key) {
-        const values = data.daily.map(d => d[key] || 0);
-        drawSparkline(canvas, values, tiles[idx].sparkColor);
-      }
+  // DORA charts — Frequency, Lead Time, Failure Rate over time
+  const daily = data.daily || [];
+  if (daily.length >= 2) {
+    el.innerHTML += '<div class="charts dora-chart-row">' +
+      '<div class="chart-card"><h3>Build Frequency</h3><div id="ch-dora-freq"></div></div>' +
+      '<div class="chart-card"><h3>Lead Time</h3><div id="ch-dora-lt"></div></div>' +
+      '<div class="chart-card"><h3>Failure Rate</h3><div id="ch-dora-fr"></div></div>' +
+    '</div>';
+    // Wrap DORA daily data to match the {started, ...} shape createChart expects
+    const pts = daily.map(d => ({
+      started: d.date + 'T12:00:00Z',
+      conclusion: 'success',
+      builds: d.builds || 0,
+      avg_s: d.avg_duration_s || 0,
+      failures: d.failures || 0,
+    }));
+    createChart(document.getElementById('ch-dora-freq'), pts, {
+      valueFn: r => r.builds,
+      color: '#3b82f6',
+      yFormat: v => v + '',
+      tooltipFormat: v => v + ' builds',
+      dotColorFn: () => '#3b82f6',
+    });
+    createChart(document.getElementById('ch-dora-lt'), pts, {
+      valueFn: r => Math.round(r.avg_s / 60),
+      color: '#a855f7',
+      yFormat: v => v + 'm',
+      tooltipFormat: v => v + ' min',
+      dotColorFn: () => '#a855f7',
+    });
+    createChart(document.getElementById('ch-dora-fr'), pts, {
+      valueFn: r => r.builds > 0 ? +((r.failures / r.builds) * 100).toFixed(1) : 0,
+      color: '#ef4444',
+      yFormat: v => v + '%',
+      tooltipFormat: v => v + '% fail',
+      dotColorFn: () => '#ef4444',
     });
   }
 }

@@ -181,18 +181,43 @@ function inferInProgress(current) {
   if (!current || !current.started || current.conclusion) return;
   const phases = current.phases;
   if (!phases) return;
-  // Only promote the next level when no phase at any lower level is still running.
-  // Without this guard, L1 appears amber while L0 is still in_progress, misleading
-  // operators into thinking both levels are running in parallel.
+  // Only promote L(N+1) when ALL phases at or below level N are resolved
+  // (success or failure — no pending or in_progress remaining).
+  //
+  // Without this: stale_run drops a compile batch, leaving some L4 phases
+  // pending while others are success. inferInProgress then promotes L5
+  // even though L4 isn't done, causing "stuck amber" on L5.
   const anyInProgress = phases.some(p => p.status === 'in_progress');
   if (anyInProgress) return;
-  const firstPending = phases.find(p => p.status === 'pending' && p.level != null);
-  if (!firstPending) return;
-  const activeLevel = firstPending.level;
+
+  // Find the highest level that has ANY resolved phase
+  let maxActiveLevel = -1;
   for (const p of phases) {
-    if (p.status === 'pending' && p.level === activeLevel) {
-      p.status = 'in_progress';
+    if (p.level != null && (p.status === 'success' || p.status === 'failure') && p.level > maxActiveLevel) {
+      maxActiveLevel = p.level;
     }
+  }
+  if (maxActiveLevel < 0) {
+    // No resolved phases at all — promote level 0
+    const firstPending = phases.find(p => p.status === 'pending' && p.level != null);
+    if (!firstPending) return;
+    for (const p of phases) {
+      if (p.status === 'pending' && p.level === firstPending.level) p.status = 'in_progress';
+    }
+    return;
+  }
+
+  // If the highest active level still has pending phases, the level isn't done yet
+  const pendingAtActive = phases.some(p => p.level === maxActiveLevel && p.status === 'pending');
+  if (pendingAtActive) return;
+
+  // All phases at maxActiveLevel are resolved — promote the next level
+  const nextLevel = phases
+    .filter(p => p.level != null && p.level > maxActiveLevel && p.status === 'pending')
+    .reduce((min, p) => p.level < min ? p.level : min, Infinity);
+  if (nextLevel === Infinity) return;
+  for (const p of phases) {
+    if (p.status === 'pending' && p.level === nextLevel) p.status = 'in_progress';
   }
 }
 

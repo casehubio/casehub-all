@@ -755,6 +755,51 @@ await test('phase write from current run_id is applied normally (200 with accept
   assert(platform?.duration_s === 211, `expected duration_s=211, got ${platform?.duration_s}`);
 });
 
+// ── inferInProgress: L5 not promoted when L4 has pending phases ───────────────
+//
+// When some L4 phases are success (compile data arrived) but others are
+// pending (stale_run dropped their compile batch), inferInProgress should
+// NOT promote L5. L5 must wait until ALL L4 phases are resolved.
+
+console.log('\ninferInProgress: no promotion while lower level has pending:');
+
+await test('L5 not promoted while L4 still has pending phases (even if some L4 are success)', async () => {
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 80001,
+    started: new Date().toISOString(),
+    conclusion: null,
+    phases: [
+      { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+      { name: 'ledger',   status: 'success', level: 1, duration_s: 32 },
+      // L4: workers compiled (success), casehub-langchain4j pending (stale_run dropped it)
+      { name: 'workers',          status: 'success', level: 4, duration_s: 24 },
+      { name: 'casehub-langchain4j', status: 'pending', level: 4 },  // stale_run victim
+      // L5: should stay pending while L4 is incomplete
+      { name: 'ops',    status: 'pending', level: 5 },
+      { name: 'drafthouse', status: 'pending', level: 5 },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const phases = data.current?.phases || [];
+
+  const ops = phases.find(p => p.name === 'ops');
+  const langchain = phases.find(p => p.name === 'casehub-langchain4j');
+
+  assert(ops?.status === 'pending',
+    `BUG: ops (L5) promoted to ${ops?.status} while casehub-langchain4j (L4) is still pending. ` +
+    `L5 must not be promoted until ALL L4 phases are resolved.`);
+  assert(langchain?.status === 'pending',
+    `casehub-langchain4j should stay pending, got ${langchain?.status}`);
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
