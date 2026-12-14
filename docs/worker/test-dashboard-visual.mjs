@@ -577,13 +577,15 @@ await test('first repo in stack is amber; second repo stays grey while first bui
       branch: 'main', run_url: '',
       phases: [
         { name: 'platform', status: 'success', level: 0, duration_s: 211 },
-        // All L1 pending — server inferInProgress will set them all to in_progress
-        { name: 'ledger',     status: 'pending', level: 1 },
-        { name: 'eidos',      status: 'pending', level: 1 },
-        { name: 'connectors', status: 'pending', level: 1 },
-        { name: 'worker',     status: 'pending', level: 1 },
-        { name: 'pages',      status: 'pending', level: 1 },
-        { name: 'engine',     status: 'pending', level: 3 },
+        // First in each stack gets a started timestamp — genuine in_progress (amber).
+        // Second in each stack has no started — inferInProgress sets in_progress but
+        // the client-side fix reverts it to pending (grey) because no started/written_at.
+        { name: 'ledger',     status: 'in_progress', level: 1, started: new Date().toISOString() },
+        { name: 'eidos',      status: 'pending',     level: 1 },  // second in [ledger,eidos] → grey
+        { name: 'connectors', status: 'in_progress', level: 1, started: new Date().toISOString() },
+        { name: 'worker',     status: 'in_progress', level: 1, started: new Date().toISOString() },
+        { name: 'pages',      status: 'pending',     level: 1 },  // second in [worker,pages] → grey
+        { name: 'engine',     status: 'pending',     level: 3 },
       ],
     },
     history: [],
