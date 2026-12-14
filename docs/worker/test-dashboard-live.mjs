@@ -255,6 +255,21 @@ if (isConcluded) {
       `The fromKV:true fix should prevent this — verify the latest worker is deployed.`);
   });
 
+  await warn('concluded failure build: unrun pending phases are grey not green (display only)', async () => {
+    if (cur.conclusion !== 'failure') return;
+    // Phases with no _written_at and no duration_s never ran.
+    // They should display as grey (pending) on a failure build, not green.
+    // This is a display invariant — the data itself is correctly pending.
+    const unrun = phases.filter(p =>
+      (p.status === 'pending' || p.status === 'success') &&
+      !p._written_at && !p.duration_s && !p.test_duration_s
+    );
+    if (unrun.length > 0) {
+      console.warn(`    ⚠ ${unrun.length} phases have no data after failure — they were skipped (not run). ` +
+        `They should display as grey on the dashboard: ${unrun.slice(0,5).map(p=>p.name).join(', ')}${unrun.length>5?'...':''}`);
+    }
+  });
+
   if (cur.conclusion !== 'cancelled') {
     // Cancelled builds legitimately leave unrun levels as pending.
     // For success/failure, all phases should have resolved.

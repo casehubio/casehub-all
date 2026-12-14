@@ -627,6 +627,56 @@ await test('first repo in stack is amber; second repo stays grey while first bui
     );
 });
 
+// ── 12. Concluded failure build: unrun pending phases stay grey ───────────────
+//
+// On a SUCCESS conclusion, pending → success (green) is correct — all phases ran.
+// On a FAILURE conclusion, phases with no data (_written_at=null, duration_s=null)
+// never actually ran — they should stay GREY (pending), not turn GREEN.
+// Showing them green is misleading: it implies they succeeded when they were skipped.
+
+console.log('\nConcluded failure: unrun phases stay grey (not green):');
+
+await test('pending phases with no data show grey on failure conclusion, not green', async () => {
+  await injectState({
+    current: {
+      run_id: 99990012,
+      repo: 'casehubio/casehub-all', conclusion: 'failure',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis012',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+        { name: 'ledger', status: 'failure', level: 1, duration_s: 32 },
+        // L5/L6 never ran — pending, no data (stale_run dropped their batches)
+        { name: 'ops',   status: 'pending', level: 5 },  // no _written_at, no duration_s
+        { name: 'life',  status: 'pending', level: 6 },
+      ],
+    },
+    history: [],
+  }, 99990012);
+  await sleep(2000);
+  await loadPage(page, 'failure-unrun');
+  await sleep(500);
+
+  // ops and life must NOT be green — they never ran
+  const opsGreen = await page.locator('.phase.success').filter({ hasText: 'ops' }).count();
+  if (opsGreen > 0)
+    throw new Error(
+      'BUG: ops (L5) shows green on failure conclusion but has NO data — ' +
+      'it never ran (stale_run dropped its batch). Should show grey (pending).'
+    );
+
+  // ledger legitimately failed — must show red
+  const ledgerFail = await page.locator('.phase.failure').filter({ hasText: 'ledger' }).count();
+  if (ledgerFail === 0)
+    throw new Error('ledger should show .phase.failure (red) — it has failure status with data');
+
+  // platform legitimately succeeded — must show green
+  const platformOk = await page.locator('.phase.success').filter({ hasText: 'platform' }).count();
+  if (platformOk === 0)
+    throw new Error('platform should show .phase.success (green) — it has success data');
+});
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 await cleanup();
@@ -643,7 +693,7 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const data = await r.json();
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
-                        99990006, 99990007, 99990008, 99990009, 99990010, 99990011];
+                        99990006, 99990007, 99990008, 99990009, 99990010, 99990011, 99990012];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }

@@ -952,7 +952,15 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   if(displayStatus==='in_progress'&&!p.started&&!p._written_at&&!ctx?.conclusion){
     displayStatus='pending';
   }
-  if(ctx&&ctx.conclusion&&(displayStatus==='in_progress'||displayStatus==='pending'))displayStatus='success';
+  if(ctx&&ctx.conclusion&&(displayStatus==='in_progress'||displayStatus==='pending')){
+    // On success: all pending phases become success (all ran).
+    // On failure: only convert phases that have real data (p._written_at or p.duration_s).
+    // Phases with no data never ran — keep them grey so the user knows they were skipped.
+    if(ctx.conclusion==='success'||p._written_at||p.duration_s){
+      displayStatus='success';
+    }
+    // else: unrun phase on a failure build — stays pending (grey)
+  }
   if(!ctx?.conclusion&&window._pipeline&&(displayStatus==='pending'||displayStatus==='in_progress')){
     const myLevel=findPhaseLevel(p.name);
     const activeLevel=highestActiveLevel(ctx?.phases||[]);
