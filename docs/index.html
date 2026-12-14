@@ -1950,7 +1950,21 @@ async function refresh(){
     let flakyData = null;
     if (flakyResp && flakyResp.ok) { try { flakyData = await flakyResp.json(); } catch(e) {} }
     renderHealthGauge(healthData, data.history);
-    renderDoraCard(doraWindow === 30 ? dora30Data : dora7Data);
+    // If the selected window has no data, fall back to the other window so the
+    // DORA card is visible. This handles the case where Turso has Dec 4-5 data
+    // but nothing in the last 7 days — without this, the entire DORA section
+    // is hidden with no indication that data exists in the 30d window.
+    const preferred = doraWindow === 30 ? dora30Data : dora7Data;
+    const fallback  = doraWindow === 30 ? dora7Data  : dora30Data;
+    const doraToRender = (preferred?.current?.build_count > 0) ? preferred : fallback;
+    if (doraToRender !== preferred) {
+      // Silently flip the toggle to match the data we're showing
+      const newWindow = doraWindow === 30 ? 7 : 30;
+      doraWindow = newWindow;
+      document.getElementById('dora-7d').classList.toggle('active', newWindow === 7);
+      document.getElementById('dora-30d').classList.toggle('active', newWindow === 30);
+    }
+    renderDoraCard(doraToRender);
     renderFlakyPanel(flakyData);
     renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
