@@ -677,6 +677,109 @@ await test('pending phases with no data show grey on failure conclusion, not gre
     throw new Error('platform should show .phase.success (green) — it has success data');
 });
 
+// ── 13. Build timing modes ────────────────────────────────────────────────────
+//
+// The build header must display timing differently based on how the build ran:
+//   Mode 1: compile+test in same job → one overall time
+//   Mode 2: compile then test, kicked off together → compile duration + test duration
+//   Mode 3: test-only build from prior compile → test duration + source compile info
+
+console.log('\nBuild timing modes:');
+
+await test('Mode 1: compile-only build shows single elapsed time', async () => {
+  await injectState({
+    current: {
+      run_id: 99990013, repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date(Date.now() - 20*60*1000).toISOString(),
+      commit: 'vis013', branch: 'main', run_url: '', build_mode: 'compile',
+      phases: [
+        { name: 'platform', status: 'success', level: 0,
+          started: new Date(Date.now() - 18*60*1000).toISOString(),
+          ended: new Date(Date.now() - 15*60*1000).toISOString(),
+          duration_s: 180 },
+        { name: 'ledger', status: 'in_progress', level: 1,
+          started: new Date(Date.now() - 14*60*1000).toISOString() },
+      ],
+    }, history: [],
+  }, 99990013);
+  await sleep(2000);
+  await loadPage(page, 'mode1-compile');
+  await sleep(500);
+
+  // Should show some elapsed time in the header (not two separate timings)
+  const bodyText = await page.textContent('body');
+  if (!bodyText.includes('Run #99990013'))
+    throw new Error('Build header not visible');
+  // Mode 1: no test timing shown separately
+  if (bodyText.includes('tests:') && bodyText.includes('compile:'))
+    throw new Error('Mode 1 (compile only) should NOT show separate compile/test timing breakdown');
+});
+
+await test('Mode 2: compile→test build shows separate compile and test durations', async () => {
+  const compileStarted = new Date(Date.now() - 36*60*1000).toISOString();
+  const compileEnded = new Date(Date.now() - 16*60*1000).toISOString();
+  const testStarted = new Date(Date.now() - 30*60*1000).toISOString();
+  const testEnded = new Date(Date.now() - 3*60*1000).toISOString();
+  await injectState({
+    current: {
+      run_id: 99990014, repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date(Date.now() - 38*60*1000).toISOString(),
+      commit: 'vis014', branch: 'main', run_url: '', build_mode: 'compile',
+      phases: [
+        { name: 'platform', status: 'success', level: 0,
+          started: compileStarted, ended: compileEnded, duration_s: 20*60,
+          test_status: 'success', test_started: testStarted, test_ended: testEnded, test_duration_s: 27*60,
+          tests_run: 5000 },
+      ],
+    }, history: [],
+  }, 99990014);
+  await sleep(2000);
+  await loadPage(page, 'mode2-compile-test');
+  await sleep(500);
+
+  const bodyText = await page.textContent('body');
+  if (!bodyText.includes('Run #99990014'))
+    throw new Error('Build header not visible');
+  // Mode 2: should show BOTH compile and test durations
+  const hasCompileTiming = bodyText.includes('compile') && (bodyText.includes('20m') || bodyText.includes('20 m'));
+  const hasTestTiming = bodyText.includes('test') && (bodyText.includes('27m') || bodyText.includes('27 m'));
+  if (!hasCompileTiming || !hasTestTiming)
+    throw new Error(
+      'Mode 2 (compile→test per-level) must show both compile duration AND test duration. ' +
+      'Showing only one elapsed time hides that compile and tests run as separate parallel jobs. ' +
+      `Found: "${bodyText.slice(bodyText.indexOf('Run #99990014'), bodyText.indexOf('Run #99990014')+200)}"`
+    );
+});
+
+await test('Mode 3: test-only build shows test duration and source compile info', async () => {
+  await injectState({
+    current: {
+      run_id: 99990015, repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date(Date.now() - 18*60*1000).toISOString(),
+      commit: 'vis015', branch: 'main', run_url: '',
+      build_mode: 'test', source_run_id: 49123456789,
+      phases: [
+        { name: 'ledger', status: 'in_progress', level: 1,
+          test_started: new Date(Date.now() - 16*60*1000).toISOString(),
+          test_status: 'in_progress' },
+      ],
+    }, history: [],
+  }, 99990015);
+  await sleep(2000);
+  await loadPage(page, 'mode3-test-only');
+  await sleep(500);
+
+  const bodyText = await page.textContent('body');
+  if (!bodyText.includes('Run #99990015'))
+    throw new Error('Build header not visible');
+  // Mode 3: should reference the source compile build
+  if (!bodyText.includes('49123456789') && !bodyText.includes('#49123456789'))
+    throw new Error(
+      'Mode 3 (test-only build) must show the source compile build reference (#49123456789). ' +
+      'Without this, users cannot tell which compile artifacts these tests are using.'
+    );
+});
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 await cleanup();
@@ -693,7 +796,8 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const data = await r.json();
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
-                        99990006, 99990007, 99990008, 99990009, 99990010, 99990011, 99990012];
+                        99990006, 99990007, 99990008, 99990009, 99990010, 99990011, 99990012,
+                        99990013, 99990014, 99990015];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }
