@@ -213,6 +213,9 @@ a:hover { text-decoration: underline; }
 @media(max-width:800px){ .compare-columns { grid-template-columns: 1fr; } .compare-deltas { flex-direction: row; } }
 
 /* CI Health — compact inline strip replaces the full-card donut */
+.page-nav { position: sticky; top: 0; z-index: 50; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; gap: 0; padding: 0 12px; }
+.page-nav a { padding: 7px 12px; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; transition: color .15s, border-color .15s; }
+.page-nav a:hover { color: var(--text); border-bottom-color: var(--dim); }
 .health-strip { display: flex; align-items: center; gap: 16px; padding: 8px 12px; flex-wrap: wrap; }
 .health-score-badge { display: flex; align-items: baseline; gap: 5px; }
 .health-score { font-size: 26px; font-weight: 700; line-height: 1; }
@@ -410,6 +413,14 @@ a:hover { text-decoration: underline; }
 
 <div id="failure-banner" class="failure-banner"></div>
 
+<div class="page-nav" id="page-nav" style="display:none">
+  <a href="#current-section">Build</a>
+  <a href="#dora-card" id="nav-dora" style="display:none">DORA</a>
+  <a href="#flaky-card" id="nav-flaky" style="display:none">Flaky</a>
+  <a href="#trends-section">Trends</a>
+  <a href="#history-section">History</a>
+</div>
+
 <div id="current-section"></div>
 
 <div id="heal-panel" class="card" style="display:none">
@@ -427,7 +438,7 @@ a:hover { text-decoration: underline; }
   <div id="flaky-content"></div>
 </div>
 
-<div class="card">
+<div class="card" id="trends-section">
   <div id="health-gauge-card" style="display:none">
     <div id="health-gauge"></div>
     <hr style="border:none;border-top:1px solid var(--border);margin:10px 0 4px">
@@ -437,7 +448,7 @@ a:hover { text-decoration: underline; }
   <div class="charts" id="charts"></div>
 </div>
 
-<div class="card">
+<div class="card" id="history-section">
   <h2>Build History</h2>
   <div id="history"></div>
 </div>
@@ -1965,6 +1976,17 @@ async function refresh(){
       document.getElementById('dora-30d').classList.toggle('active', newWindow === 30);
     }
     renderDoraCard(doraToRender);
+    // Show page nav once data has loaded; update DORA/Flaky links if visible
+    const nav = document.getElementById('page-nav');
+    if (nav) {
+      nav.style.display = 'flex';
+      const doraCard = document.getElementById('dora-card');
+      const flakyCard = document.getElementById('flaky-card');
+      const navDora = document.getElementById('nav-dora');
+      const navFlaky = document.getElementById('nav-flaky');
+      if (navDora) navDora.style.display = (doraCard && doraCard.style.display !== 'none') ? '' : 'none';
+      if (navFlaky) navFlaky.style.display = (flakyCard && flakyCard.style.display !== 'none') ? '' : 'none';
+    }
     renderFlakyPanel(flakyData);
     renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
