@@ -86,7 +86,8 @@ test('init write does NOT store at t/casehub-all/progress (simple worker format)
 console.log('\nPhase merge (PUT /phase-*):');
 
 test('phase updates read and write prefix+current for atomic merge', () => {
-  const phaseIdx = src.indexOf("key.startsWith('phase-')");
+  // Use the actual handler block, not the stale_run early-return check above it
+  const phaseIdx = src.indexOf("else if (key.startsWith('phase-')");
   const phaseBlock = src.slice(phaseIdx, phaseIdx + 1000);
   assert(phaseBlock.includes("readCurrentState") || phaseBlock.includes("prefix + 'current'"),
     'phase update must read prefix+current for merge');
