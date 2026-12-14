@@ -946,6 +946,12 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   const ctx=run||window._currentRun;
   const isResumed=ctx&&ctx.resume_from;
   let displayStatus=p.status;
+  // Server-side inferInProgress may promote phases that have no real job data.
+  // A phase with in_progress but no started or _written_at was promoted by
+  // server-side inference, not by an actual job. Display it as pending instead.
+  if(displayStatus==='in_progress'&&!p.started&&!p._written_at&&!ctx?.conclusion){
+    displayStatus='pending';
+  }
   if(ctx&&ctx.conclusion&&(displayStatus==='in_progress'||displayStatus==='pending'))displayStatus='success';
   if(!ctx?.conclusion&&window._pipeline&&(displayStatus==='pending'||displayStatus==='in_progress')){
     const myLevel=findPhaseLevel(p.name);
