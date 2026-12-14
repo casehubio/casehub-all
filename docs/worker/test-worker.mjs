@@ -135,6 +135,52 @@ test('OPTIONS returns CORS headers', () => {
   assert(src.includes('access-control-allow-origin'), 'Must set Access-Control-Allow-Origin header');
 });
 
+// ── Deployment safety ────────────────────────────────────────────────────────
+//
+// Root cause of "stuck for 47 minutes": deploying rotated CI_DASHBOARD_TOKEN
+// mid-build by running visual tests (which need WRITE_TOKEN) in predeploy.
+// Visual tests require WRITE_TOKEN → deploy script generated new token →
+// set it as CI_DASHBOARD_TOKEN → in-flight build finalize got 401 → silent
+// failure → KV stuck in_progress forever.
+//
+// These tests prevent that regression:
+
+import { readFileSync as _rf } from 'fs';
+import { join as _join, dirname as _dirname } from 'path';
+import { fileURLToPath as _ftu } from 'url';
+
+const _pkgDir = _dirname(_ftu(import.meta.url));
+const _pkg = JSON.parse(_rf(_join(_pkgDir, 'package.json'), 'utf8'));
+
+console.log('\nDeployment safety (no token rotation mid-build):');
+
+test('predeploy does not include visual tests (which force token rotation)', () => {
+  const predeploy = _pkg.scripts?.predeploy || '';
+  assert(!predeploy.includes('test-dashboard-visual'),
+    'predeploy must NOT include test-dashboard-visual.mjs — visual tests need ' +
+    'WRITE_TOKEN and trigger token rotation, which breaks in-flight build finalizes. ' +
+    'Run visual tests separately via npm run test:visual.');
+});
+
+test('predeploy runs static and integration tests (safe, no network token)', () => {
+  const predeploy = _pkg.scripts?.predeploy || '';
+  assert(predeploy.includes('test-worker.mjs'),
+    'predeploy must include test-worker.mjs (static tests)');
+  assert(predeploy.includes('test-worker-integration.mjs'),
+    'predeploy must include test-worker-integration.mjs (integration tests)');
+});
+
+test('stale phase write returns 200 for stale_run so finalize 401 is from wrong token not ownership', () => {
+  // If stale_run returned 409, callers needed || true which silenced 401s too.
+  // Now stale_run returns 200+accepted:false. 401 from wrong token CANNOT be
+  // silently swallowed — it propagates as a real error visible in build logs.
+  assert(src.includes("'stale_run'"),
+    'stale_run response must exist for phase writes');
+  // The 200 response for stale_run means 401 from wrong token is now distinguishable
+  assert(!src.includes("status: 409"), // no more 409 for phase writes
+    'phase writes must no longer return 409 — stale_run now returns 200+accepted:false');
+});
+
 // ── Summary ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

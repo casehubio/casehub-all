@@ -155,22 +155,27 @@ await warn('compile duration matches started→ended timestamps (within 20%)', a
 console.log('\n── BUILD PROGRESS ───────────────────────────────────────────');
 
 if (isActive) {
-  await test('build has had phase updates within the last 30 minutes', async () => {
+  await test('build has had phase updates within the last 20 minutes', async () => {
+    // Root cause of repeated "stuck for 47 minutes": deploy rotated CI_DASHBOARD_TOKEN
+    // mid-build (via visual tests in predeploy). Finalize got 401, swallowed by || true.
+    // Threshold tightened to 20m (warn at 10m) — builds update every few minutes;
+    // silence for >10m is suspicious. Prevention: deploy without visual tests in predeploy.
     const updateTimes = phases
-      .map(p => p.ended || p.test_ended || p.started || p.test_started)
+      .map(p => p.ended || p.test_ended || p.started || p.test_started || p._written_at)
       .filter(Boolean).map(t => new Date(t).getTime());
 
     if (updateTimes.length === 0) return; // too early in build
 
     const staleMins = (Date.now() - Math.max(...updateTimes)) / 60000;
-    if (staleMins > 15 && staleMins < 30) {
-      console.warn(`    ⚠ No updates in ${Math.round(staleMins)} min — monitoring`);
+    if (staleMins > 10 && staleMins < 20) {
+      console.warn(`    ⚠ No updates in ${Math.round(staleMins)} min — monitoring for stuck build`);
       return;
     }
-    assert(staleMins < 30,
+    assert(staleMins < 20,
       `BUILD STUCK: no phase updates in ${Math.round(staleMins)} minutes. ` +
-      `Likely cause: CI_DASHBOARD_TOKEN rotated during the build — finalize will get 401. ` +
-      `Fix: manually conclude via PUT /progress X-Conclusion header, or trigger a fresh build.`);
+      `Root cause: CI_DASHBOARD_TOKEN rotated during this build (deploy ran visual tests in predeploy). ` +
+      `Finalize got 401. Fix: run conclude-stuck-build.sh, then trigger a fresh build. ` +
+      `Prevention: 'npm run deploy' no longer rotates tokens (visual tests removed from predeploy).`);
   });
 
   await test('no individual phase stuck in_progress for >60 minutes', async () => {
