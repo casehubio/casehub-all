@@ -1449,7 +1449,7 @@ function renderDoraCard(data) {
     card.style.display = 'none';
     return;
   }
-  card.style.display = '';
+  card.style.display = 'block'; // must be explicit — class rule is display:none
   const c = data.current || {};
   const p = data.previous || {};
 
@@ -1528,7 +1528,7 @@ function renderFlakyPanel(data) {
     card.style.display = 'none';
     return;
   }
-  card.style.display = '';
+  card.style.display = 'block'; // must be explicit — class rule is display:none
   window._flakyData = data;
 
   const sorted = [...data].sort((a, b) => {
