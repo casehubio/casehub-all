@@ -1327,13 +1327,38 @@ function drawSparkline(canvas, values, color) {
 
 // ── Health gauge ─────────────────────────────────────────────────
 let healthWindow = 7;
-function renderHealthGauge(data) {
+function renderHealthGauge(data, hist) {
   const card = document.getElementById('health-gauge-card');
-  const el = document.getElementById('health-gauge');
+  const el   = document.getElementById('health-gauge');
+  // Always clear the old standalone stats element so it never duplicates
+  const statsEl = document.getElementById('stats');
+  if (statsEl) statsEl.innerHTML = '';
+
+  // Build history stats (always available from KV)
+  const completed = (hist||[]).filter(h=>h.conclusion==='success'||h.conclusion==='failure');
+  const n = completed.length;
+  const passed = completed.filter(h=>h.conclusion==='success').length;
+  const avg = s => n ? Math.round(completed.reduce((a,h)=>a+(h[s]||0),0)/n) : 0;
+  const avgDur  = avg('duration_s');
+  const avgTests = avg('total_tests');
+
   if (!data || data.score === null || data.score === undefined) {
-    card.style.display = 'none';
+    // No health score from Turso yet — show compact history stats only
+    if (!n) { card.style.display = 'none'; return; }
+    card.style.display = 'block';
+    const passRate = n ? Math.round(passed/n*100) : 0;
+    const rc = passRate >= 80 ? 'var(--green)' : passRate >= 50 ? 'var(--yellow)' : 'var(--red)';
+    el.innerHTML =
+      `<div class="health-strip" style="font-size:11px;color:var(--muted)">` +
+        `<span style="color:var(--dim);letter-spacing:.5px;text-transform:uppercase;font-size:9px">Last ${n} build${n===1?'':'s'}</span>` +
+        `<div class="health-divider"></div>` +
+        `<span><b style="color:${rc}">${passRate}%</b> pass &nbsp;·&nbsp; ${passed}/${n}</span>` +
+        (avgDur  ? `<div class="health-divider"></div><span>${fmt(avgDur)} avg</span>` : '') +
+        (avgTests ? `<div class="health-divider"></div><span>${avgTests.toLocaleString()} avg tests</span>` : '') +
+      `</div>`;
     return;
   }
+
   card.style.display = 'block';
   const score = data.score;
   const th = data.thresholds || { green: 80, yellow: 60 };
@@ -1356,13 +1381,26 @@ function renderHealthGauge(data) {
 
   // Component stats
   const c = data.components || {};
-  const compHtml = ['pass_rate','heal_effectiveness','time_stability','flaky_rate'].map(k => {
-    const val = c[k];
+  // Each component shows its % plus the underlying count context from history
+  const compHtml = [
+    { key:'pass_rate',        label:'Pass',   sub: n ? `${passed}/${n} built`      : '', flip:false },
+    { key:'heal_effectiveness',label:'Heal',  sub: '',                                  flip:false },
+    { key:'flaky_rate',       label:'Flaky',  sub: avgTests ? avgTests.toLocaleString()+' avg tests' : '', flip:true  },
+  ].map(({key,label,sub,flip}) => {
+    const val = c[key];
     if (val === undefined || val === null) return '';
-    const label = k==='pass_rate'?'PASS':k==='heal_effectiveness'?'HEAL':k==='time_stability'?'STABLE':'FLAKY';
-    const display = k==='flaky_rate'?(val*100).toFixed(1)+'%':(val*100).toFixed(0)+'%';
-    return '<div class="health-comp"><div class="hc-val">'+display+'</div><div class="hc-label">'+label+'</div></div>';
+    const pct = flip ? (val*100).toFixed(1)+'%' : (val*100).toFixed(0)+'%';
+    return `<div class="health-comp">` +
+      `<div class="hc-val">${pct}</div>` +
+      `<div class="hc-label">${label}${sub ? ' · <span style="color:var(--dim)">' + sub + '</span>' : ''}</div>` +
+    `</div>`;
   }).join('');
+
+  const ctxHtml = (avgDur || avgTests) ?
+    `<div class="health-divider"></div><div class="health-comp">` +
+    (avgDur   ? `<div class="hc-val">${fmt(avgDur)}</div><div class="hc-label">avg duration</div>` : '') +
+    (avgTests && !avgDur ? `<div class="hc-val">${avgTests.toLocaleString()}</div><div class="hc-label">avg tests</div>` : '') +
+    `</div>` : '';
 
   el.innerHTML =
     '<div class="health-strip">'+
@@ -1373,6 +1411,7 @@ function renderHealthGauge(data) {
       '</div>'+
       (sparkHtml ? '<div class="health-divider"></div>'+sparkHtml : '')+
       (compHtml ? '<div class="health-divider"></div><div class="health-components">'+compHtml+'</div>' : '')+
+      ctxHtml+
     '</div>';
 
   if (daily.length >= 5) {
@@ -1523,20 +1562,9 @@ function renderFlakyPanel(data) {
 
 // ── Render stats + charts + history (unchanged logic) ─────────────
 function renderStats(hist){
-  const el=document.getElementById('stats');if(!hist?.length){el.innerHTML='';return;}
-  const completed=hist.filter(h=>h.conclusion==='success'||h.conclusion==='failure');
-  const n=completed.length,passed=completed.filter(h=>h.conclusion==='success').length;
-  const cancelled=hist.filter(h=>h.conclusion==='cancelled').length;
-  const rate=n?Math.round(passed/n*100):0,rc=rate>=80?'green':rate>=50?'yellow':'red';
-  const avg=s=>n?Math.round(completed.reduce((a,h)=>a+(h[s]||0),0)/n):0;
-  el.innerHTML=`
-    <div class="stat"><div class="value ${rc}">${rate}%</div><div class="label">Pass rate</div></div>
-    <div class="stat"><div class="value">${fmt(avg('duration_s'))}</div><div class="label">Avg duration</div></div>
-    <div class="stat"><div class="value">${hist.length}</div><div class="label">Runs</div></div>
-    <div class="stat"><div class="value green">${passed}</div><div class="label">Passed</div></div>
-    <div class="stat"><div class="value red">${n-passed}</div><div class="label">Failed</div></div>
-    ${cancelled?`<div class="stat"><div class="value">${cancelled}</div><div class="label">Cancelled</div></div>`:''}
-    <div class="stat"><div class="value">${avg('total_tests').toLocaleString()}</div><div class="label">Avg tests</div></div>`;
+  // Stats are now rendered inside renderHealthGauge for coherence.
+  // This stub exists so old call sites don't error; renderHealthGauge clears #stats itself.
+  const el=document.getElementById('stats');if(el)el.innerHTML='';
 }
 
 function renderCharts(hist){
@@ -1901,10 +1929,10 @@ async function refresh(){
     window._dora30 = dora30Data;
     let flakyData = null;
     if (flakyResp && flakyResp.ok) { try { flakyData = await flakyResp.json(); } catch(e) {} }
-    renderHealthGauge(healthData);
+    renderHealthGauge(healthData, data.history);
     renderDoraCard(doraWindow === 30 ? dora30Data : dora7Data);
     renderFlakyPanel(flakyData);
-    renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
+    renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
     openPinnedBuild();
     if (evResp && evResp.ok) {
