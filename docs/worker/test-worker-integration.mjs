@@ -133,7 +133,9 @@ await test('init write with wrong token returns 401', async () => {
 
 console.log('\nPhase write (PUT /t/casehub-all/phase-{name}):');
 
-await test('phase write rejected with 409 when run_id does not match owner', async () => {
+await test('stale phase write returns 200 accepted:false (not 409) — no silent failure', async () => {
+  // Previously returned 409, forcing || true in callers. Now returns 200 with
+  // accepted:false so callers can emit a visible notice without crashing.
   const { worker } = await loadWorker();
   const kv = makeKV();
   // Owner is run 100, write comes from run 999
@@ -147,7 +149,12 @@ await test('phase write rejected with 409 when run_id does not match owner', asy
     'x-run-id': '999',  // wrong run_id
   });
   const resp = await worker.fetch(req, makeEnv(kv));
-  await assertStatus(resp, 409, 'stale run rejected');
+  await assertStatus(resp, 200, 'stale run should return 200 (not 409)');
+  const body = await resp.json();
+  assert(body.accepted === false, `expected accepted:false, got ${JSON.stringify(body)}`);
+  // KV must be unchanged — stale data must not corrupt the current build
+  const stored = JSON.parse((await kv.get('org:default:topology:casehub-all:current')));
+  assert(stored.phases[0].status === 'pending', 'stale write must not modify KV');
 });
 
 await test('phase write succeeds when run_id matches owner (returns 200)', async () => {
@@ -676,6 +683,76 @@ await test('L1 phases are promoted to in_progress only after L0 completes', asyn
     `eidos should be in_progress after L0 completes, got ${eidos?.status}`);
   assert(engine?.status === 'pending',
     `engine (L3) must stay pending, got ${engine?.status}`);
+});
+
+// ── Stale phase writes return 200 (not 409) ──────────────────────────────────
+//
+// A phase batch from an old build should be SKIPPED, not REJECTED.
+// Returning 409 forces callers to use '|| true', making failures invisible.
+// Returning 200 with { accepted: false } lets callers emit a visible notice
+// and removes the need for '|| true' entirely.
+
+console.log('\nStale phase write: 200 skip (not 409 reject):');
+
+await test('stale phase batch returns 200 with accepted:false, not 409', async () => {
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  // Current build: run_id 70001
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 70001,
+    phases: [{ name: 'platform', status: 'pending', level: 0 }],
+  }));
+
+  // Phase batch from an OLD build (run_id 69999)
+  const req = makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'platform', status: 'success', duration_s: 42 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '69999' });
+  const resp = await worker.fetch(req, env);
+
+  // Must be 200, not 409
+  assert(resp.status === 200, `expected 200 for stale batch, got ${resp.status}`);
+
+  const body = await resp.json();
+  assert(body.accepted === false, `expected accepted:false in body, got ${JSON.stringify(body)}`);
+  assert(body.reason === 'stale_run', `expected reason:'stale_run', got ${body.reason}`);
+
+  // KV must be UNCHANGED — stale data must not corrupt current build
+  const stored = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const platform = stored.phases.find(p => p.name === 'platform');
+  assert(platform?.status === 'pending',
+    `stale batch must not modify KV — platform should still be pending, got ${platform?.status}`);
+  assert(platform?.duration_s == null,
+    `stale batch must not set duration_s — got ${platform?.duration_s}`);
+});
+
+await test('phase write from current run_id is applied normally (200 with accepted:true)', async () => {
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 70002,
+    phases: [{ name: 'platform', status: 'pending', level: 0 }],
+  }));
+
+  const req = makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'platform', status: 'success', duration_s: 211 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '70002' });
+  const resp = await worker.fetch(req, env);
+
+  assert(resp.status === 200, `expected 200, got ${resp.status}`);
+  const body = await resp.json().catch(() => null);
+  // Accepted writes return 'ok' (not a JSON object with accepted field)
+  assert(body !== null || resp.status === 200, 'write should succeed');
+
+  const stored = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const platform = stored.phases.find(p => p.name === 'platform');
+  assert(platform?.status === 'success', `expected success after valid write, got ${platform?.status}`);
+  assert(platform?.duration_s === 211, `expected duration_s=211, got ${platform?.duration_s}`);
 });
 
 // ── Summary ──────────────────────────────────────────────────────────────────

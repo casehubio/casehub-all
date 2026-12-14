@@ -318,20 +318,29 @@ export default {
 
       // Server-side run_id ownership enforcement.
       // Init writes (X-Init: true) establish new ownership — always accepted.
-      // All other writes with X-Run-Id must match the current owner.
-      // Read current once here — reused by phase handlers below.
+      // Phase writes with a stale run_id are SKIPPED (not rejected):
+      //   - 200 response with { accepted: false, reason: 'stale_run' }
+      //   - The old build's data is irrelevant to the current state — skipping is correct
+      //   - Returning 200 means callers don't need '|| true' to swallow errors
+      //   - Callers can inspect the body and emit a visible notice instead of silently failing
       let ownershipState = null;
+      let staleRun = false;
       if (runId && !isInit) {
         ownershipState = await readCurrentState(url, env, prefix);
         if (ownershipState) {
           const ownerRunId = ownershipState.run_id || null;
           if (ownerRunId && parseInt(runId) !== ownerRunId) {
-            return new Response(
-              JSON.stringify({ error: 'stale_run', owner: ownerRunId, rejected: parseInt(runId) }),
-              { status: 409, headers: { ...corsHeaders(), 'content-type': 'application/json' } }
-            );
+            staleRun = true;
           }
         }
+      }
+
+      // Stale phase writes are skipped cleanly — return 200 so callers don't need '|| true'.
+      if (staleRun && (key === 'phases' || key.startsWith('phase-'))) {
+        return new Response(
+          JSON.stringify({ accepted: false, reason: 'stale_run', hint: 'A newer build owns the dashboard — this batch was skipped safely.' }),
+          { status: 200, headers: { ...corsHeaders(), 'content-type': 'application/json' } }
+        );
       }
 
       // Batch phase updates (/phases): always write to KV. CI runners land on
