@@ -379,12 +379,14 @@ await warn('no two phases from the same stack are simultaneously in_progress', a
   while ((m = stackPattern.exec(pipelineYaml)) !== null) {
     const members = m[1].split(',').map(s => s.trim());
     if (members.length < 2) continue;
+    // Only flag if phases have a `started` timestamp — meaning they genuinely
+    // started (not just inferred by server-side inferInProgress without real job data).
     const inProgress = members.filter(name => {
       const p = phases.find(ph => ph.name === name);
-      return p && p.status === 'in_progress' && !p.started;
+      return p && p.status === 'in_progress' && p.started;
     });
     if (inProgress.length > 1) {
-      violations.push(`[${members.join(', ')}]: ${inProgress.join(' and ')} both amber`);
+      violations.push(`[${members.join(', ')}]: ${inProgress.join(' and ')} both amber with started timestamps`);
     }
   }
 
