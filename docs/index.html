@@ -236,19 +236,21 @@ a:hover { text-decoration: underline; }
 .health-gauge { display: flex; align-items: center; gap: 24px; justify-content: center; padding: 20px 16px; }
 .health-arc { text-align: center; position: relative; }
 
-.dora-card { display: none; }
-.dora-toggle { float: right; font-size: 10px; }
-.dora-toggle button { background: none; border: 1px solid var(--border); color: var(--muted); padding: 2px 8px; border-radius: 4px; cursor: pointer; font-size: 10px; font-family: inherit; }
-.dora-toggle button.active { background: var(--surface2); color: var(--text); border-color: var(--text); }
-.dora-metrics { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
-.dora-tile { flex: 1; min-width: 100px; text-align: center; }
-.dora-value { font-size: 20px; font-weight: 700; line-height: 1.2; }
-.dora-delta { font-size: 11px; margin: 2px 0; }
+.dora-card { display: none; padding: 8px 12px 0; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.dora-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dora-header-label { font-size: 9px; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; }
+.dora-toggle { margin-left: auto; font-size: 10px; }
+.dora-toggle button { background: none; border: 1px solid var(--border); color: var(--muted); padding: 1px 6px; border-radius: 4px; cursor: pointer; font-size: 9px; font-family: inherit; }
+.dora-toggle button.active { background: var(--surface2); color: var(--text); border-color: var(--dim); }
+.dora-metrics { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.dora-tile { text-align: center; min-width: 60px; }
+.dora-value { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.dora-delta { font-size: 9px; color: var(--muted); }
 .dora-delta .up { color: var(--green); }
 .dora-delta .down { color: var(--red); }
 .dora-delta .neutral { color: var(--muted); }
-.dora-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
-.dora-sparkline { margin: 4px auto; display: block; }
+.dora-label { font-size: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; margin-top: 2px; }
+.dora-sparkline { margin: 2px auto; display: block; }
 
 .flaky-card { display: none; }
 .flaky-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -415,7 +417,7 @@ a:hover { text-decoration: underline; }
 
 <div class="page-nav" id="page-nav" style="display:none">
   <a href="#current-section">Build</a>
-  <a href="#dora-card" id="nav-dora" style="display:none">DORA</a>
+  <a href="#trends-section" id="nav-dora" style="display:none">DORA</a>
   <a href="#flaky-card" id="nav-flaky" style="display:none">Flaky</a>
   <a href="#trends-section">Trends</a>
   <a href="#history-section">History</a>
@@ -428,11 +430,6 @@ a:hover { text-decoration: underline; }
   <div id="heal-content"></div>
 </div>
 
-<div id="dora-card" class="card dora-card">
-  <h2>DORA Metrics <span class="dora-toggle"><button id="dora-7d" class="active">7d</button> <button id="dora-30d">30d</button></span></h2>
-  <div id="dora-content"></div>
-</div>
-
 <div id="flaky-card" class="card flaky-card">
   <h2>Flaky Tests</h2>
   <div id="flaky-content"></div>
@@ -441,8 +438,15 @@ a:hover { text-decoration: underline; }
 <div class="card" id="trends-section">
   <div id="health-gauge-card" style="display:none">
     <div id="health-gauge"></div>
-    <hr style="border:none;border-top:1px solid var(--border);margin:10px 0 4px">
   </div>
+  <div id="dora-card" class="dora-card">
+    <div class="dora-header">
+      <span class="dora-header-label">DORA</span>
+      <span class="dora-toggle"><button id="dora-7d" class="active">7d</button> <button id="dora-30d">30d</button></span>
+    </div>
+    <div id="dora-content"></div>
+  </div>
+  <hr style="border:none;border-top:1px solid var(--border);margin:6px 0 4px">
   <h2>Trends</h2>
   <div class="stats" id="stats"></div>
   <div class="charts" id="charts"></div>
