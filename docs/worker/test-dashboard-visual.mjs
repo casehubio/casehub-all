@@ -552,6 +552,79 @@ await test('phase test_status:in_progress renders purple (.phase.testing = runni
     throw new Error('BUG: ledger test phase renders as .phase.failure (red) — test_status:in_progress incorrectly maps to failure');
 });
 
+// ── 11. Within-stack sequencing ───────────────────────────────────────────────
+//
+// Repos in the same stack build SEQUENTIALLY in one GitHub Actions job.
+// [ledger, eidos] is one stack — ledger builds first, then eidos.
+// When L1 starts, only the FIRST repo per stack should show amber (in_progress).
+// The second repo in a stack should stay grey (pending) until the first finishes.
+//
+// This is a CLIENT-SIDE display fix using window._pipeline stack ordering.
+// The server's inferInProgress sets all L1 phases to in_progress, but the
+// browser should downgrade non-first stack members back to pending.
+
+console.log('\nWithin-stack sequencing (sequential, not parallel):');
+
+await test('first repo in stack is amber; second repo stays grey while first builds', async () => {
+  // L0 done, L1 starting. Server inferInProgress will set ALL L1 to in_progress.
+  // Browser should show: ledger=amber, eidos=grey (same stack); connectors=amber;
+  // worker=amber, pages=grey (same stack).
+  await injectState({
+    current: {
+      run_id: 99990011,
+      repo: 'casehubio/casehub-all', conclusion: null,
+      started: new Date().toISOString(), commit: 'vis011',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+        // All L1 pending — server inferInProgress will set them all to in_progress
+        { name: 'ledger',     status: 'pending', level: 1 },
+        { name: 'eidos',      status: 'pending', level: 1 },
+        { name: 'connectors', status: 'pending', level: 1 },
+        { name: 'worker',     status: 'pending', level: 1 },
+        { name: 'pages',      status: 'pending', level: 1 },
+        { name: 'engine',     status: 'pending', level: 3 },
+      ],
+    },
+    history: [],
+  }, 99990011);
+  await sleep(2000);
+  await loadPage(page, 'stack-sequence');
+  await sleep(500);
+
+  // ledger: first in [ledger, eidos] → amber
+  const ledgerAmber = await page.locator('.phase.in_progress').filter({ hasText: 'ledger' }).count();
+  if (ledgerAmber === 0)
+    throw new Error('ledger (first in stack) should be amber (.phase.in_progress)');
+
+  // eidos: second in [ledger, eidos] → grey (pending), NOT amber
+  const eidosAmber = await page.locator('.phase.in_progress').filter({ hasText: 'eidos' }).count();
+  if (eidosAmber > 0)
+    throw new Error(
+      'BUG: eidos is amber while ledger is still building — both are in the same stack [ledger, eidos]. ' +
+      'eidos should stay grey (pending) until ledger completes. ' +
+      'inferInProgress promotes all L1 phases simultaneously but stacks are sequential.'
+    );
+
+  // connectors: only member of [connectors] → amber
+  const connectorsAmber = await page.locator('.phase.in_progress').filter({ hasText: 'connectors' }).count();
+  if (connectorsAmber === 0)
+    throw new Error('connectors (sole in its stack) should be amber');
+
+  // worker: first in [worker, pages] → amber
+  const workerAmber = await page.locator('.phase.in_progress').filter({ hasText: 'worker' }).count();
+  if (workerAmber === 0)
+    throw new Error('worker (first in [worker, pages] stack) should be amber');
+
+  // pages: second in [worker, pages] → grey (pending)
+  const pagesAmber = await page.locator('.phase.in_progress').filter({ hasText: 'pages' }).count();
+  if (pagesAmber > 0)
+    throw new Error(
+      'BUG: pages is amber while worker is still building — both are in [worker, pages] stack. ' +
+      'pages should stay grey until worker completes.'
+    );
+});
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 await cleanup();
@@ -568,7 +641,7 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const data = await r.json();
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
-                        99990006, 99990007, 99990008, 99990009, 99990010];
+                        99990006, 99990007, 99990008, 99990009, 99990010, 99990011];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }

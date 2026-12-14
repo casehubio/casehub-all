@@ -943,6 +943,26 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
     if(beforeResume&&(p.status==='pending'||p.status==='success'))displayStatus='verified';
   }
   if(isResumed&&p.status==='success'&&p.cached)displayStatus='verified';
+  // Within-stack sequencing: repos in the same stack build sequentially.
+  // Server inferInProgress promotes all phases at a level simultaneously, but
+  // only the FIRST repo in each stack should show as in_progress — the rest
+  // stay pending until their predecessor finishes (has p.started set).
+  if(displayStatus==='in_progress'&&!p.started&&!ctx?.conclusion&&window._pipeline){
+    const lvlObj=window._pipeline.levels.find(lv=>lv.id===('L'+(p.level??'')));
+    if(lvlObj){
+      outer:for(const s of(lvlObj.stacks||[])){
+        const names=Array.isArray(s)?s:(s.repos||[]);
+        const idx=names.indexOf(p.name);
+        if(idx>0){
+          // This phase is not first in its stack. Only show amber if the
+          // predecessor already has a started timestamp (is genuinely running).
+          const pred=ctx?.phases?.find(ph=>ph.name===names[idx-1]);
+          if(!pred?.started) displayStatus='pending';
+          break outer;
+        }
+      }
+    }
+  }
   const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
   if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':p.test_status==='in_progress'?'testing':'failure';

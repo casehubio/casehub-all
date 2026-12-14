@@ -346,6 +346,55 @@ await warn('known repos with zero tests have expected test results', async () =>
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// 4b. WITHIN-STACK SEQUENCING — repos in same stack are sequential, not parallel
+// ═══════════════════════════════════════════════════════════════════════
+//
+// Each stack is built by ONE GitHub Actions job sequentially.
+// [ledger, eidos] is one job: ledger first, then eidos.
+// If both show as in_progress simultaneously, inferInProgress over-promoted.
+// The browser should downgrade non-first stack members back to pending.
+
+console.log('\n── WITHIN-STACK SEQUENCING ──────────────────────────────');
+
+await warn('no two phases from the same stack are simultaneously in_progress', async () => {
+  if (!isActive) return; // only relevant during active builds
+
+  // Load pipeline YAML to get stack structure
+  let pipelineYaml = null;
+  try {
+    const r = await fetch(`${WORKER_URL}/topology`);
+    if (r.ok) pipelineYaml = await r.text();
+  } catch {}
+
+  if (!pipelineYaml) {
+    // Can't check without pipeline structure — skip silently
+    return;
+  }
+
+  // Parse stacks manually (avoid jsyaml dependency)
+  // Extract stacks from YAML: lines like "      - [ledger, eidos]" or "      - repos:"
+  const stackPattern = /- \[([^\]]+)\]/g;
+  const violations = [];
+  let m;
+  while ((m = stackPattern.exec(pipelineYaml)) !== null) {
+    const members = m[1].split(',').map(s => s.trim());
+    if (members.length < 2) continue;
+    const inProgress = members.filter(name => {
+      const p = phases.find(ph => ph.name === name);
+      return p && p.status === 'in_progress' && !p.started;
+    });
+    if (inProgress.length > 1) {
+      violations.push(`[${members.join(', ')}]: ${inProgress.join(' and ')} both amber`);
+    }
+  }
+
+  assert(violations.length === 0,
+    `Multiple phases from same stack showing as in_progress simultaneously: ${violations.join('; ')}. ` +
+    `Repos in a stack build sequentially — only the first should be amber. ` +
+    `Fix: browser-side display should downgrade non-first stack members to pending.`);
+});
+
+// ═══════════════════════════════════════════════════════════════════════
 // 5. INFRA HEALTH — is DORA flowing? Is Turso receiving data?
 // ═══════════════════════════════════════════════════════════════════════
 
