@@ -1012,11 +1012,21 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
         `</div>`;
     }
   }
-  // "tests pending" indicator: compile done (success) but no test results yet during active build
-  const testsExpected=displayStatus==='success'&&!p.test_status&&(p.tests_run==null||p.tests_run===0)&&ctx&&!ctx.conclusion&&(ctx.build_mode!=='compile');
+  // "tests pending" indicator: compiled (has _written_at or duration_s) but no test results yet.
+  // Works for ALL active build modes — even "compile" builds run per-level test jobs.
+  // Ghost phases (no _written_at, no duration_s) are excluded: they never get test jobs.
+  const _hasCompileData = !!(p._written_at || p.duration_s);
+  const testsExpected=displayStatus==='success'&&!p.test_status&&(p.tests_run==null||p.tests_run===0)&&ctx&&!ctx.conclusion&&_hasCompileData;
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
-  if(p.tests_run!=null)parts.push(p.tests_run+' tests');
+  if(p.tests_run!=null){
+    if(p.tests_run===0&&p.test_status==='success'){
+      // Test job ran and found 0 tests — make it clear tests DID run (not "pending")
+      parts.push(`<span style="color:var(--muted)">0 tests ✓</span>`);
+    } else {
+      parts.push(p.tests_run+' tests');
+    }
+  }
   if(p.tests_failed)parts.push(`<span style="color:var(--red)">${p.tests_failed} fail</span>`);
   if(p.tests_flaky)parts.push(`<span style="color:var(--yellow)">${p.tests_flaky} flaky</span>`);
   if(testsExpected&&parts.length===0)parts.push(`<span style="color:var(--muted);font-style:italic">tests pending</span>`);
