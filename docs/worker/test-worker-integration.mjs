@@ -800,6 +800,117 @@ await test('L5 not promoted while L4 still has pending phases (even if some L4 a
     `casehub-langchain4j should stay pending, got ${langchain?.status}`);
 });
 
+// ── Stale ownership cache: false stale_run on fresh builds ───────────────────
+//
+// Root cause of compile data missing on a fresh rebuild:
+// The stale_run ownership check reads from Workers Cache (caches.default)
+// NOT from KV. Workers Cache uses max-age=3600 (1 hour). If initProgress for
+// the PREVIOUS build cached run_id=OldBuild at a PoP, that PoP returns the
+// old run_id for up to 1 hour. When the NEW build's compile batch arrives at
+// that same PoP, the ownership check sees old_id ≠ new_id → stale_run → batch
+// silently dropped. The fix: ownership check must use fromKV:true.
+//
+// This bug caused ras, casehub-mosaic, drafthouse to lose compile data on
+// build 49454109454 — both compile and test jobs ran, but compile batches were
+// rejected with false stale_run while test batches hit a cold PoP and succeeded.
+
+console.log('\nStale ownership cache: false stale_run on fresh rebuild:');
+
+await test('phase batch from new build accepted even when cache has previous build run_id', async () => {
+  // Simulates the exact production failure:
+  // 1. Previous build (run 100) finished — its run_id was cached at PoP X (max-age=3600)
+  // 2. New build (run 200) starts — initProgress writes run_id=200 to KV
+  // 3. New build's compile phase batch arrives at PoP X (still caching run_id=100)
+  // 4. BUG (without fix): ownership check reads cache → sees run_id=100 ≠ 200 → stale_run → data lost
+  // 5. FIX: ownership check reads KV (fromKV:true) → sees run_id=200 = 200 → accepted
+
+  const { worker, mockCache } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+  const CACHE_KEY = `https://casehub-ci-dashboard.casehub.workers.dev/_/${PREFIX}current`;
+
+  // KV has the NEW build's state (run_id=200, set by initProgress)
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 200,
+    phases: [
+      { name: 'ras', status: 'pending', level: 4 },
+    ],
+  }));
+
+  // PoP X cache: PREVIOUS build state with old run_id (cached with max-age=3600, still live)
+  const previousBuildState = {
+    run_id: 100,  // ← previous build's run_id, still cached at this PoP
+    phases: [
+      { name: 'ras', status: 'success', level: 4, duration_s: 60 },
+    ],
+  };
+  mockCache._store.set(CACHE_KEY, new Response(JSON.stringify(previousBuildState), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+  }));
+
+  // New build's compile batch arrives at this PoP (run_id=200)
+  const req = makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ras', status: 'success', duration_s: 24, _written_at: '2026-12-15T03:48:46Z' }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '200' });
+  const resp = await worker.fetch(req, env);
+
+  assert(resp.status === 200, `expected 200, got ${resp.status}`);
+  const body = await resp.json().catch(() => null);
+
+  // Must NOT be stale_run — the KV has run_id=200 which matches the batch
+  if (body && body.accepted === false) {
+    throw new Error(
+      'BUG: compile batch from new build (run_id=200) was falsely stale_run rejected. ' +
+      'The PoP cache had old run_id=100 (previous build, max-age=3600). ' +
+      'The stale_run ownership check read from cache instead of KV. ' +
+      'Fix: ownership check at readCurrentState() must pass { fromKV: true } so it reads ' +
+      'the authoritative KV state, not the stale PoP cache.'
+    );
+  }
+
+  // The compile data must be in KV
+  const stored = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const ras = stored.phases.find(p => p.name === 'ras');
+  assert(ras?.duration_s === 24,
+    `BUG: ras compile data not written — duration_s=${ras?.duration_s}. ` +
+    `Compile batch was falsely stale_run'd due to stale PoP cache (previous build run_id).`);
+});
+
+await test('genuine stale batch (old run_id, KV has new run_id) is still correctly rejected', async () => {
+  // Verifies the fix does NOT break legitimate stale_run rejection.
+  // A batch from the PREVIOUS build (run_id=100) should still be rejected
+  // when KV has the new build (run_id=200). The fix only changes WHERE the
+  // ownership run_id is read from (KV instead of cache).
+
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  // KV has new build (run_id=200)
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 200,
+    phases: [{ name: 'ras', status: 'pending', level: 4 }],
+  }));
+
+  // Old build batch arrives (run_id=100 — truly stale)
+  const req = makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ras', status: 'success', duration_s: 99 }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '100' });  // old run_id
+  const resp = await worker.fetch(req, env);
+
+  assert(resp.status === 200, `expected 200, got ${resp.status}`);
+  const body = await resp.json();
+  assert(body.accepted === false,
+    `expected accepted:false for truly stale batch (run_id=100 vs current=200), got ${JSON.stringify(body)}`);
+  assert(body.reason === 'stale_run', `expected reason:stale_run, got ${body.reason}`);
+
+  // KV must be unchanged
+  const stored = JSON.parse(kv._store.get(PREFIX + 'current'));
+  assert(stored.phases[0].status === 'pending', 'stale batch must not modify KV');
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

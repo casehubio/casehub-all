@@ -351,7 +351,11 @@ export default {
       let ownershipState = null;
       let staleRun = false;
       if (runId && !isInit) {
-        ownershipState = await readCurrentState(url, env, prefix);
+        // Must use fromKV:true here. The Workers cache (caches.default) has max-age=3600
+        // so a PoP can serve the PREVIOUS build's run_id for up to 1 hour. Reading that
+        // stale run_id causes legitimate new-build batches to be falsely stale_run'd,
+        // silently dropping compile data. KV is authoritative for ownership.
+        ownershipState = await readCurrentState(url, env, prefix, { fromKV: true });
         if (ownershipState) {
           const ownerRunId = ownershipState.run_id || null;
           if (ownerRunId && parseInt(runId) !== ownerRunId) {
