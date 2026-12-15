@@ -317,12 +317,13 @@ await warn('majority of phases have timing metadata (compile or test)', async ()
     `Verify the fromKV:true worker fix is deployed and trigger a fresh build.`);
 });
 
-await warn('no phase has test data without compile data (CDN stale-write or build-cache data loss)', async () => {
-  // Catches two root causes:
-  // 1. CDN stale-write: test batch overwrote KV using stale CDN cache, wiping compile data.
-  //    Fix: fromKV:true on all /phases write handlers (deployed).
-  // 2. Build-cache hit: compile used cached artifacts and skipped building, so no compile batch
-  //    was sent. Test job still ran and sent test batch. Fix: provider must send a cache-hit batch.
+await warn('no phase has test data without compile data (stale PoP cache caused false stale_run)', async () => {
+  // The compile batch was sent and returned HTTP 200 — but KV was not updated.
+  // Root cause: the stale_run ownership check read from Workers Cache (max-age=3600, 1 hour),
+  // not from KV. A PoP still caching the PREVIOUS build's run_id falsely rejected the new
+  // build's compile batch as stale_run. The test batch hit a different (fresh) PoP and succeeded.
+  // Fix: ownership check now uses fromKV:true (deployed as of this session's worker deploy).
+  // If this warning appears after the fix, check if another mechanism is at play.
   const affected = phases.filter(p => {
     const hasTestData = p.test_duration_s != null ||
       (p.tests_run != null && p.tests_run > 0 && p.test_status === 'success');
@@ -333,11 +334,11 @@ await warn('no phase has test data without compile data (CDN stale-write or buil
   assert(affected.length === 0,
     `Phases with test data but no compile data: ` +
     `${affected.map(p=>`${p.name}(L${p.level},tests=${p.tests_run ?? '?'},testDur=${fmt(p.test_duration_s)})`).join(', ')}. ` +
-    `Root cause A: CDN stale-write — test-job batch overwrote KV, losing compile data. ` +
-    `Root cause B: build cache hit — compile skipped building (artifact cached from prior build); ` +
-    `no compile batch was sent. Test job still ran. ` +
-    `Fix A: fromKV:true (deployed). Fix B: provider must emit a cache-hit compile batch. ` +
-    `Trigger a fresh build to restore data.`);
+    `Root cause: stale PoP cache caused false stale_run rejection of compile batch. ` +
+    `Workers Cache (max-age=3600) kept previous build's run_id at the PoP for up to 1 hour. ` +
+    `Ownership check read cache (not KV) → old run_id ≠ new run_id → batch silently dropped. ` +
+    `Test batch hit a fresh PoP → accepted. Fix deployed: ownership check now uses fromKV:true. ` +
+    `Trigger a fresh build to restore compile data.`);
 });
 
 await warn('no phase has test_status without test_status making sense', async () => {
@@ -381,8 +382,8 @@ await warn('known repos with zero tests have expected test results', async () =>
 await warn('concluded build: real repo phases have at least compile or test data', async () => {
   // Ghost test-slice phases (e.g. work-tests-a, engine-tests-b) legitimately have no data:
   // they are created as placeholders but only run when there are enough tests to split.
-  // Real repo phases with zero data indicate either a build-cache hit that never sent a
-  // compile batch, or a complete stale_run rejection of BOTH compile and test batches.
+  // Real repo phases with zero data: BOTH compile and test batches were stale_run rejected
+  // (both jobs hit a PoP still caching the previous build's run_id from up to 1 hour prior).
   if (!isConcluded) return;
   const ghostSlicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
   const noData = phases.filter(p =>
@@ -398,11 +399,50 @@ await warn('concluded build: real repo phases have at least compile or test data
   const names = noData.map(p => `${p.name}(L${p.level})`).join(', ');
   throw new Error(
     `${noData.length} real repo phase(s) have zero data on a concluded ${cur.conclusion} build: ${names}. ` +
-    `Dashboard shows these as empty green pills — confusing because they look "unfinished". ` +
-    `Root cause: build cache hit — compile job found cached artifacts and skipped building, ` +
-    `so no compile batch was sent to the dashboard. Test job may also have been skipped. ` +
-    `Fix: provider must emit a cache-hit compile batch even when skipping the actual compile. ` +
-    `Trigger a fresh build (clear cache) to verify.`);
+    `Dashboard shows these as "⊙ cached" pills. ` +
+    `Root cause: stale PoP cache caused false stale_run rejection of BOTH compile and test batches. ` +
+    `Workers Cache (max-age=3600) kept previous build's run_id at the PoP; both jobs hit it. ` +
+    `Fix deployed: ownership check now uses fromKV:true. Trigger a fresh build to restore data.`);
+});
+
+await warn('within-level data consistency: siblings at same level should not have mixed coverage', async () => {
+  // If some phases at a given level have compile data and others don't (excluding ghost slices),
+  // it strongly indicates stale PoP cache false stale_run. Compile batches hit a stale PoP
+  // (rejected) while test batches hit a fresh PoP (accepted), or vice versa.
+  // This is distinct from "all missing" (ghost) or "all present" (healthy).
+  if (!isConcluded) return;
+  const ghostSlicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
+
+  // Group real (non-ghost) phases by level
+  const byLevel = {};
+  for (const p of phases) {
+    if (ghostSlicePattern.test(p.name)) continue;
+    if (p.level == null) continue;
+    if (!byLevel[p.level]) byLevel[p.level] = [];
+    byLevel[p.level].push(p);
+  }
+
+  const violations = [];
+  for (const [level, lvlPhases] of Object.entries(byLevel)) {
+    if (lvlPhases.length < 2) continue;
+    const withCompile  = lvlPhases.filter(p => p.duration_s != null || p._written_at);
+    const withoutCompile = lvlPhases.filter(p => !p.duration_s && !p._written_at &&
+      (p.test_duration_s != null || (p.tests_run != null && p.tests_run > 0)));
+    // Only flag if BOTH groups are non-empty (some have compile data, some don't)
+    if (withCompile.length > 0 && withoutCompile.length > 0) {
+      violations.push(
+        `L${level}: ${withoutCompile.map(p=>p.name).join(',')} missing compile data ` +
+        `while ${withCompile.map(p=>p.name).join(',')} have it`
+      );
+    }
+  }
+  assert(violations.length === 0,
+    `Sibling phases at same level have inconsistent compile data coverage: ${violations.join('; ')}. ` +
+    `Root cause: stale PoP cache (max-age=3600) caused false stale_run on some compile batches. ` +
+    `Affected phases had their compile job land on a PoP still caching the previous build's ` +
+    `run_id — their compile batch was rejected; their test batch hit a fresh PoP and succeeded. ` +
+    `Fix deployed: ownership check now reads from KV (fromKV:true) not the stale PoP cache. ` +
+    `Trigger a fresh build to restore data.`);
 });
 
 await test('concluded build: ghost test-slice phases logged (expected empty)', async () => {
