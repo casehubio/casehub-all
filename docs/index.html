@@ -2071,8 +2071,11 @@ async function refresh(){
       const flakyCard = document.getElementById('flaky-card');
       const navDora = document.getElementById('nav-dora');
       const navFlaky = document.getElementById('nav-flaky');
-      if (navDora) navDora.style.display = (doraCard && doraCard.style.display !== 'none') ? '' : 'none';
-      if (navFlaky) navFlaky.style.display = (flakyCard && flakyCard.style.display !== 'none') ? '' : 'none';
+      // Once a nav link is shown, never hide it in the same session — data can transiently
+      // disappear between poll cycles (renderFlakyPanel hides the card while refetching),
+      // causing the link to flicker or disappear when the user has just clicked it.
+      if (navDora && doraCard && doraCard.style.display !== 'none') navDora.style.display = '';
+      if (navFlaky && flakyCard && flakyCard.style.display !== 'none') navFlaky.style.display = '';
     }
     renderFlakyPanel(flakyData);
     renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderCharts(data.history);renderHistory(data.history);
