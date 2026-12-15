@@ -22,6 +22,8 @@ const TURSO_URL  = 'https://overunity-turso.casehub.workers.dev';
 const TEST_RUN_IDS = new Set([
   99990001,99990002,99990003,99990004,99990005,
   99990006,99990007,99990008,99990009,99990010,
+  99990011,99990012,99990013,99990014,99990015,
+  99990016,99990017,
 ]);
 const EXPECTED_PHASE_COUNT = 35; // casehub-all topology
 
@@ -315,16 +317,27 @@ await warn('majority of phases have timing metadata (compile or test)', async ()
     `Verify the fromKV:true worker fix is deployed and trigger a fresh build.`);
 });
 
-await warn('no phase has test data without compile data (CDN stale-write data loss)', async () => {
-  const affected = phases.filter(p =>
-    p.test_duration_s != null && p.test_status === 'success' &&
-    (p.duration_s == null || p.duration_s === 0) && p.status === 'success'
-  );
+await warn('no phase has test data without compile data (CDN stale-write or build-cache data loss)', async () => {
+  // Catches two root causes:
+  // 1. CDN stale-write: test batch overwrote KV using stale CDN cache, wiping compile data.
+  //    Fix: fromKV:true on all /phases write handlers (deployed).
+  // 2. Build-cache hit: compile used cached artifacts and skipped building, so no compile batch
+  //    was sent. Test job still ran and sent test batch. Fix: provider must send a cache-hit batch.
+  const affected = phases.filter(p => {
+    const hasTestData = p.test_duration_s != null ||
+      (p.tests_run != null && p.tests_run > 0 && p.test_status === 'success');
+    const hasCompileData = p.duration_s != null ||
+      (p._written_at && p._written_at !== 'NONE');
+    return hasTestData && !hasCompileData && p.status === 'success';
+  });
   assert(affected.length === 0,
-    `Phases with test timing but no compile timing: ` +
-    `${affected.map(p=>`${p.name}(test=${fmt(p.test_duration_s)})`).join(', ')}. ` +
-    `A test-job /phases batch overwrote KV using stale CDN cache, wiping compile data. ` +
-    `Verify the fromKV:true fix is deployed.`);
+    `Phases with test data but no compile data: ` +
+    `${affected.map(p=>`${p.name}(L${p.level},tests=${p.tests_run ?? '?'},testDur=${fmt(p.test_duration_s)})`).join(', ')}. ` +
+    `Root cause A: CDN stale-write — test-job batch overwrote KV, losing compile data. ` +
+    `Root cause B: build cache hit — compile skipped building (artifact cached from prior build); ` +
+    `no compile batch was sent. Test job still ran. ` +
+    `Fix A: fromKV:true (deployed). Fix B: provider must emit a cache-hit compile batch. ` +
+    `Trigger a fresh build to restore data.`);
 });
 
 await warn('no phase has test_status without test_status making sense', async () => {
@@ -363,6 +376,48 @@ await warn('known repos with zero tests have expected test results', async () =>
     `likely using Failsafe (integration tests via mvn verify) ` +
     `but the CI runs mvn test (Surefire only). ` +
     `Fix: change provider_test_cmd to mvn verify.`);
+});
+
+await warn('concluded build: real repo phases have at least compile or test data', async () => {
+  // Ghost test-slice phases (e.g. work-tests-a, engine-tests-b) legitimately have no data:
+  // they are created as placeholders but only run when there are enough tests to split.
+  // Real repo phases with zero data indicate either a build-cache hit that never sent a
+  // compile batch, or a complete stale_run rejection of BOTH compile and test batches.
+  if (!isConcluded) return;
+  const ghostSlicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
+  const noData = phases.filter(p =>
+    p.status === 'success' &&
+    !ghostSlicePattern.test(p.name) &&
+    !p._written_at &&
+    !p.duration_s &&
+    !p.test_duration_s &&
+    !p.test_status &&
+    (p.tests_run == null || p.tests_run === 0)
+  );
+  if (noData.length === 0) return;
+  const names = noData.map(p => `${p.name}(L${p.level})`).join(', ');
+  throw new Error(
+    `${noData.length} real repo phase(s) have zero data on a concluded ${cur.conclusion} build: ${names}. ` +
+    `Dashboard shows these as empty green pills — confusing because they look "unfinished". ` +
+    `Root cause: build cache hit — compile job found cached artifacts and skipped building, ` +
+    `so no compile batch was sent to the dashboard. Test job may also have been skipped. ` +
+    `Fix: provider must emit a cache-hit compile batch even when skipping the actual compile. ` +
+    `Trigger a fresh build (clear cache) to verify.`);
+});
+
+await test('concluded build: ghost test-slice phases logged (expected empty)', async () => {
+  // Informational only — ghost slices are expected when too few tests to split.
+  if (!isConcluded) return;
+  const ghostSlicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
+  const ghosts = phases.filter(p =>
+    ghostSlicePattern.test(p.name) &&
+    !p._written_at && !p.duration_s && !p.test_duration_s
+  );
+  if (ghosts.length > 0) {
+    console.log(`    ℹ ${ghosts.length} ghost test-slice phase(s) have no data (no jobs ran, expected): ` +
+      ghosts.map(p => p.name).join(', '));
+  }
+  // Never fails — ghost slices are expected; this test always passes.
 });
 
 // ═══════════════════════════════════════════════════════════════════════

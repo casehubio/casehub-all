@@ -1017,6 +1017,12 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   // Ghost phases (no _written_at, no duration_s) are excluded: they never get test jobs.
   const _hasCompileData = !!(p._written_at || p.duration_s);
   const testsExpected=displayStatus==='success'&&!p.test_status&&(p.tests_run==null||p.tests_run===0)&&ctx&&!ctx.conclusion&&_hasCompileData;
+  // Cache-hit indicator: concluded success build, real repo phase, but zero data.
+  // Ghost test-slice phases (/-(tests?-[a-z]|-tests?-\d+)$/) legitimately have no data.
+  // Real repos with no data compiled from build cache but never sent a compile batch.
+  const _ghostSlice=/-(tests?-[a-z]|-tests?-\d+)$/.test(p.name);
+  const _hasAnyData=!!(p._written_at||p.duration_s||p.test_duration_s||p.test_status||(p.tests_run!=null&&p.tests_run>0));
+  const _cacheHitPhase=ctx?.conclusion==='success'&&displayStatus==='success'&&!_hasAnyData&&!_ghostSlice;
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
   if(p.tests_run!=null){
@@ -1030,6 +1036,7 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   if(p.tests_failed)parts.push(`<span style="color:var(--red)">${p.tests_failed} fail</span>`);
   if(p.tests_flaky)parts.push(`<span style="color:var(--yellow)">${p.tests_flaky} flaky</span>`);
   if(testsExpected&&parts.length===0)parts.push(`<span style="color:var(--muted);font-style:italic">tests pending</span>`);
+  if(_cacheHitPhase)parts.push(`<span style="color:var(--blue);font-size:8px">⊙ cached</span>`);
   const loc=p.loc;
   const locStr=loc?fmtLoc(loc.total):'';
   const sh=p.self_healing,healed=sh&&(sh.corrupt_jars_deleted||sh.corrupt_jandex_deleted||sh.retries);
@@ -1071,6 +1078,7 @@ function renderPipe(phases,id,clickFn,run){
     `<span class="pl-row"><span class="pl-swatch pl-inprogress"></span>Compiling</span>`+
     `<span class="pl-row"><span class="pl-swatch pl-testing"></span>Running tests</span>`+
     `<span class="pl-row"><span class="pl-swatch pl-verified"></span>Cached from prior run</span>`+
+    `<span class="pl-row"><span style="color:var(--blue);font-size:9px;margin-right:4px">⊙</span>Built from cache (no fresh data)</span>`+
     `<span class="pl-row"><span class="pl-swatch pl-success"></span>Complete &amp; passed</span>`+
     `<span class="pl-row"><span class="pl-swatch pl-failure"></span>Failed</span>`+
     `</span></span>`+

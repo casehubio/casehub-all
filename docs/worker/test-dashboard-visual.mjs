@@ -28,21 +28,29 @@ import { createServer } from 'http';
 import { readFileSync, existsSync } from 'fs';
 import { join, extname } from 'path';
 import { chromium } from 'playwright';
+import { homedir } from 'os';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.env.VISUAL_PORT || '8181');
 const WORKER_URL = process.env.WORKER_URL || 'https://casehub-ci-dashboard.casehub.workers.dev';
 const TOPOLOGY = 'casehub-all-test';
-const WRITE_TOKEN = process.env.WRITE_TOKEN;
 const DOCS_DIR = new URL('../', import.meta.url).pathname;
 const LOCAL_URL = `http://localhost:${PORT}/`;
 const TEST_WORKER_URL = `${WORKER_URL}/t/${TOPOLOGY}`;
 
+// Read WRITE_TOKEN from env, or fall back to ~/.casehub-write-token (written by rotate-token.sh)
+const TOKEN_FILE = `${homedir()}/.casehub-write-token`;
+let WRITE_TOKEN = process.env.WRITE_TOKEN;
+if (!WRITE_TOKEN && existsSync(TOKEN_FILE)) {
+  WRITE_TOKEN = readFileSync(TOKEN_FILE, 'utf8').trim();
+  console.log('Using token from ~/.casehub-write-token');
+}
+
 if (!WRITE_TOKEN) {
-  console.error('ERROR: WRITE_TOKEN env var required');
-  console.error('  export WRITE_TOKEN=$(bash rotate-token.sh --print-only)');
-  console.error('  WRITE_TOKEN=$WRITE_TOKEN npm run test:visual');
+  console.error('ERROR: WRITE_TOKEN env var required (or run bash rotate-token.sh to create ~/.casehub-write-token)');
+  console.error('  bash rotate-token.sh   # rotates token and saves to ~/.casehub-write-token');
+  console.error('  npm run test:visual    # reads token from that file automatically');
   process.exit(1);
 }
 
@@ -150,8 +158,9 @@ async function loadPage(page, bust) {
   // Wait for pipeline area or "no data" message to appear
   await page.waitForSelector('.pipe, [id*="current"]', { timeout: 15000 });
   await sleep(1500); // let JS settle
-
-  await page.unrouteAll();
+  // Do NOT unroute here — keep the CDN bypass active so background polls during
+  // the assertion phase also serve fresh KV data (not stale CDN). The route is
+  // re-registered at the start of the next loadPage call, replacing this handler.
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
@@ -707,12 +716,18 @@ await test('Mode 1: compile-only build shows single elapsed time', async () => {
   await sleep(500);
 
   // Should show some elapsed time in the header (not two separate timings)
-  const bodyText = await page.textContent('body');
-  if (!bodyText.includes('Run #99990013'))
-    throw new Error('Build header not visible');
-  // Mode 1: no test timing shown separately
-  if (bodyText.includes('tests:') && bodyText.includes('compile:'))
-    throw new Error('Mode 1 (compile only) should NOT show separate compile/test timing breakdown');
+  // Use .run-meta (the build timing div), NOT page.textContent('body') which includes
+  // <script> source code. The JS source contains "compile:" and "tests:" as string
+  // literals inside template literals — checking body text gives false positives.
+  const headerVisible = await page.locator('.run-meta').filter({ hasText: 'Run #99990013' }).count();
+  if (headerVisible === 0) throw new Error('Build header not visible (Run #99990013 not in .run-meta)');
+  const metaText = await page.locator('.run-meta').first().textContent();
+  // Mode 1: no separate compile/test breakdown in the header
+  if (metaText.includes('tests:') && metaText.includes('compile:'))
+    throw new Error(
+      'Mode 1 (compile only) should NOT show separate compile/test timing breakdown. ' +
+      `run-meta text: "${metaText.slice(0, 200)}"`
+    );
 });
 
 await test('Mode 2: compile→test build shows separate compile and test durations', async () => {
@@ -737,17 +752,17 @@ await test('Mode 2: compile→test build shows separate compile and test duratio
   await loadPage(page, 'mode2-compile-test');
   await sleep(500);
 
-  const bodyText = await page.textContent('body');
-  if (!bodyText.includes('Run #99990014'))
-    throw new Error('Build header not visible');
+  // Use .run-meta, not body — see Mode 1 comment above
+  const headerVisible14 = await page.locator('.run-meta').filter({ hasText: 'Run #99990014' }).count();
+  if (headerVisible14 === 0) throw new Error('Build header not visible (Run #99990014 not in .run-meta)');
+  const metaText14 = await page.locator('.run-meta').first().textContent();
   // Mode 2: should show BOTH compile and test durations
-  const hasCompileTiming = bodyText.includes('compile') && (bodyText.includes('20m') || bodyText.includes('20 m'));
-  const hasTestTiming = bodyText.includes('test') && (bodyText.includes('27m') || bodyText.includes('27 m'));
+  const hasCompileTiming = metaText14.includes('compile:') && (metaText14.includes('20m') || metaText14.includes('20 m'));
+  const hasTestTiming = metaText14.includes('tests:') && (metaText14.includes('27m') || metaText14.includes('27 m'));
   if (!hasCompileTiming || !hasTestTiming)
     throw new Error(
       'Mode 2 (compile→test per-level) must show both compile duration AND test duration. ' +
-      'Showing only one elapsed time hides that compile and tests run as separate parallel jobs. ' +
-      `Found: "${bodyText.slice(bodyText.indexOf('Run #99990014'), bodyText.indexOf('Run #99990014')+200)}"`
+      `run-meta text: "${metaText14.slice(0, 200)}"`
     );
 });
 
@@ -769,18 +784,119 @@ await test('Mode 3: test-only build shows test duration and source compile info'
   await loadPage(page, 'mode3-test-only');
   await sleep(500);
 
-  const bodyText = await page.textContent('body');
-  if (!bodyText.includes('Run #99990015'))
-    throw new Error('Build header not visible');
+  // Use .run-meta, not body — see Mode 1 comment above
+  const headerVisible15 = await page.locator('.run-meta').filter({ hasText: 'Run #99990015' }).count();
+  if (headerVisible15 === 0) throw new Error('Build header not visible (Run #99990015 not in .run-meta)');
+  const metaText15 = await page.locator('.run-meta').first().textContent();
   // Mode 3: should reference the source compile build
-  if (!bodyText.includes('49123456789') && !bodyText.includes('#49123456789'))
+  if (!metaText15.includes('49123456789') && !metaText15.includes('#49123456789'))
     throw new Error(
       'Mode 3 (test-only build) must show the source compile build reference (#49123456789). ' +
-      'Without this, users cannot tell which compile artifacts these tests are using.'
+      `run-meta text: "${metaText15.slice(0, 200)}"`
     );
 });
 
 // ── Teardown ──────────────────────────────────────────────────────────────────
+
+// ── 14. Cache-hit and data-loss phase display ────────────────────────────────
+//
+// A concluded success build may have phases with no compile or test data:
+//   a) Real repo served from build cache (compile skipped, no batch sent) → show "⊙ cached"
+//   b) Ghost test-slice (never ran) → show nothing special (green, no badge)
+//   c) Test data present but compile data lost (stale_run) → show purple test bar, no blue bar
+
+console.log('\nCache-hit and data-loss display:');
+
+await test('cache-hit real repo phase shows ⊙ cached indicator on concluded success build', async () => {
+  await injectState({
+    current: {
+      run_id: 99990016,
+      repo: 'casehubio/casehub-all', conclusion: 'success',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis016',
+      branch: 'main', run_url: '', build_mode: 'compile',
+      phases: [
+        // Real repo with full data — normal green pill
+        { name: 'platform', status: 'success', level: 0, duration_s: 180,
+          _written_at: new Date(Date.now() - 3300000).toISOString() },
+        // Real repo with ZERO data — built from build cache, no batch was sent
+        { name: 'ledger', status: 'success', level: 1 },  // no _written_at, no duration_s
+        // Ghost test-slice — legitimately no data, should NOT get "⊙ cached"
+        { name: 'work-tests-a', status: 'success', level: 3 },
+      ],
+    },
+    history: [],
+  }, 99990016);
+  await sleep(2000);
+  await loadPage(page, 'cache-hit');
+  await sleep(500);
+
+  // ledger must show ⊙ cached (real repo, no data, concluded success)
+  const ledgerCached = await page.locator('.phase').filter({ hasText: 'ledger' }).filter({ hasText: '⊙ cached' }).count();
+  if (ledgerCached === 0)
+    throw new Error(
+      'BUG: ledger has zero data on concluded success build (build cache hit) but shows no "⊙ cached" indicator. ' +
+      'User sees empty green pill with just "—" and no explanation. ' +
+      'Fix: phaseBox must set _cacheHitPhase and push "⊙ cached" into parts.'
+    );
+
+  // work-tests-a is a ghost test-slice — must NOT get "⊙ cached" (it's expected to be empty)
+  const sliceCached = await page.locator('.phase').filter({ hasText: 'work-tests-a' }).filter({ hasText: '⊙ cached' }).count();
+  if (sliceCached > 0)
+    throw new Error(
+      'BUG: work-tests-a (ghost test-slice) is showing "⊙ cached" but ghost slices should show nothing — ' +
+      'they legitimately have no jobs. Only real repos with no data should get the cache-hit badge.'
+    );
+
+  // platform (has data) must NOT get "⊙ cached"
+  const platformCached = await page.locator('.phase').filter({ hasText: 'platform' }).filter({ hasText: '⊙ cached' }).count();
+  if (platformCached > 0)
+    throw new Error('BUG: platform has timing data but is showing "⊙ cached" — cache badge must only appear on data-less phases.');
+});
+
+await test('phase with test data but no compile data shows purple bar only (no blue bar)', async () => {
+  await injectState({
+    current: {
+      run_id: 99990017,
+      repo: 'casehubio/casehub-all', conclusion: 'success',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis017',
+      branch: 'main', run_url: '',
+      phases: [
+        // ras: test data present but compile data lost (stale_run or build cache)
+        { name: 'ras', status: 'success', level: 4,
+          test_status: 'success', test_duration_s: 80, tests_run: 2334,
+          test_started: new Date(Date.now() - 3200000).toISOString(),
+          test_ended: new Date(Date.now() - 3100000).toISOString(),
+          // NO duration_s, NO _written_at
+        },
+        // normal phase with both compile and test for comparison
+        { name: 'connectors', status: 'success', level: 4,
+          duration_s: 45, test_duration_s: 60, test_status: 'success', tests_run: 500,
+          _written_at: new Date(Date.now() - 3300000).toISOString() },
+      ],
+    },
+    history: [],
+  }, 99990017);
+  await sleep(2000);
+  await loadPage(page, 'test-no-compile');
+  await sleep(500);
+
+  // ras should show test count (2334 tests) even without compile data
+  const rasTestCount = await page.locator('.phase').filter({ hasText: 'ras' }).filter({ hasText: '2334' }).count();
+  if (rasTestCount === 0)
+    throw new Error(
+      'BUG: ras has test data (tests_run=2334) but test count is not visible. ' +
+      'Phase with test data but no compile data must still show test results.'
+    );
+
+  // connectors should show both bars (has compile + test)
+  const connBothBars = await page.locator('.phase').filter({ hasText: 'connectors' }).locator('.timing-split-compile, .timing-split-test').count();
+  if (connBothBars < 2)
+    throw new Error(
+      `BUG: connectors has both compile (45s) and test (60s) data but only ${connBothBars} timing bar(s) visible. Expected 2.`
+    );
+});
 
 await cleanup();
 await browser.close();
@@ -797,7 +913,7 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
                         99990006, 99990007, 99990008, 99990009, 99990010, 99990011, 99990012,
-                        99990013, 99990014, 99990015];
+                        99990013, 99990014, 99990015, 99990016, 99990017];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }

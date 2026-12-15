@@ -46,6 +46,13 @@ echo "Syncing CI_DASHBOARD_TOKEN and DASHBOARD_TOKEN in $REPO..."
 gh secret set CI_DASHBOARD_TOKEN --repo "$REPO" --body "$NEW_TOKEN"
 gh secret set DASHBOARD_TOKEN --repo "$REPO" --body "$NEW_TOKEN"
 
+# Persist token locally so visual tests can run without re-rotating.
+# File is mode 600 — readable only by the owner.
+TOKEN_FILE="$HOME/.casehub-write-token"
+echo "$NEW_TOKEN" > "$TOKEN_FILE"
+chmod 600 "$TOKEN_FILE"
+
 echo ""
 echo "Done. All three are now in sync."
+echo "Token saved to $TOKEN_FILE for local test use."
 echo "IMPORTANT: Wait ~10s for Cloudflare secret propagation before starting a build."
