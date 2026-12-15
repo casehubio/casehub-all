@@ -1176,55 +1176,7 @@ function renderCurrent(cur,hist){
   }
   banner.style.display='none';
   const fail=cur.phases.some(p=>p.status==='failure');
-  // ── Build timing: 3 modes ──────────────────────────────────────────
-  // Mode 1 (compile only / compile+test same job): one elapsed time
-  // Mode 2 (compile→test, same build, per-level): separate compile + test durations
-  // Mode 3 (test-only build, source_run_id set): test duration + source compile ref
-  const _phases = cur.phases || [];
-  const _cStarts = _phases.map(p=>p.started).filter(Boolean).map(t=>+new Date(t));
-  const _cEnds   = _phases.map(p=>p.ended).filter(Boolean).map(t=>+new Date(t));
-  const _tStarts = _phases.map(p=>p.test_started).filter(Boolean).map(t=>+new Date(t));
-  const _tEnds   = _phases.map(p=>p.test_ended).filter(Boolean).map(t=>+new Date(t));
-  const _cStartMs = _cStarts.length ? Math.min(..._cStarts) : null;
-  const _cEndMs   = _cEnds.length   ? Math.max(..._cEnds)   : null;
-  const _tStartMs = _tStarts.length ? Math.min(..._tStarts) : null;
-  const _tEndMs   = _tEnds.length   ? Math.max(..._tEnds)   : null;
-  const _now = Date.now();
-  const _isTestOnly = cur.source_run_id && (cur.build_mode === 'test' || cur.test_mode === 'run');
-  const _hasTestJobs = _tStarts.length > 0;
-
-  // Overall wall-clock time (always shown — anchors the user)
-  const _buildStart = cur.started ? new Date(cur.started).getTime() : null;
-  const _buildEndMs = (_cEndMs && _tEndMs) ? Math.max(_cEndMs, _tEndMs) : (_cEndMs || _tEndMs || null);
-  const _totalSec = _buildStart ? Math.round((((_buildEndMs && cur.conclusion) ? _buildEndMs : _now) - _buildStart) / 1000) : null;
-  const _totalHtml = _totalSec ? `<span style="color:var(--text);font-weight:600">${fmt(_totalSec)}</span>` : `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`;
-
-  let _timingHtml = '';
-  if (_isTestOnly) {
-    // Mode 3: test-only build — show test time + source compile reference
-    const _tElapsed = _tStartMs ? Math.round((_tEndMs||_now) - _tStartMs)/1000 : null;
-    _timingHtml =
-      _totalHtml+
-      `<span class="badge" style="background:rgba(168,85,247,0.15);color:var(--purple)">tests only</span>`+
-      (_tElapsed && _tStartMs ? `<span style="color:var(--muted);font-size:10px">tests: ${fmt(_tElapsed)}</span>` : '')+
-      `<span style="color:var(--dim);font-size:10px">source compile: <a href="#" style="color:var(--blue)" onclick="event.preventDefault()">Run #${cur.source_run_id}</a></span>`;
-  } else if (_hasTestJobs) {
-    // Mode 2: compile + test as separate jobs — show total + each portion
-    const _cDur = (_cStartMs && _cEndMs) ? Math.round((_cEndMs - _cStartMs)/1000) : null;
-    const _tDur = (_tStartMs) ? Math.round(((_tEndMs||_now) - _tStartMs)/1000) : null;
-    const _overlap = _cEndMs && _tStartMs && _tStartMs < _cEndMs;
-    _timingHtml =
-      _totalHtml+
-      `<span class="badge" style="background:rgba(59,130,246,0.1);color:var(--muted)">compile→test</span>`+
-      (_cDur ? `<span style="color:var(--muted);font-size:10px">compile: ${fmt(_cDur)}</span>` : '')+
-      (_tDur ? `<span style="color:var(--muted);font-size:10px">tests: ${fmt(_tDur)}${_overlap?'<span style="color:var(--dim)"> (overlap)</span>':''}</span>` : '');
-  } else {
-    // Mode 1: compile only or compile+test in same job — just the total
-    const _modeLabel = (cur.build_mode||cur.test_mode);
-    _timingHtml =
-      _totalHtml+
-      (_modeLabel && _modeLabel !== 'full' ? `<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${_modeLabel==='compile'?'compile only':_modeLabel}</span>` : '');
-  }
+  const _timingHtml = buildModeTiming(cur, false);
 
   sec.innerHTML=`<div class="card${fail?' failed-build':''}"><h2>Current Build</h2>`+
     `<div class="run-meta"><a href="${cur.run_url}" target="_blank">Run #${cur.run_id}</a>`+
@@ -1772,6 +1724,47 @@ function renderCharts(hist){
   });
 }
 
+// ── Build timing helper (shared by current build header + history rows) ───────
+function buildModeTiming(run, compact) {
+  const phases = run.phases || [];
+  const cS = phases.map(p=>p.started).filter(Boolean).map(t=>+new Date(t));
+  const cE = phases.map(p=>p.ended).filter(Boolean).map(t=>+new Date(t));
+  const tS = phases.map(p=>p.test_started).filter(Boolean).map(t=>+new Date(t));
+  const tE = phases.map(p=>p.test_ended).filter(Boolean).map(t=>+new Date(t));
+  const isTestOnly = run.source_run_id && (run.build_mode==='test' || run.test_mode==='run');
+  const hasTests = tS.length > 0;
+  const cDur = (cS.length&&cE.length) ? Math.round((Math.max(...cE)-Math.min(...cS))/1000) : null;
+  const tDur = (tS.length&&tE.length) ? Math.round((Math.max(...tE)-Math.min(...tS))/1000) : null;
+  const modeLabel = run.build_mode || run.test_mode;
+  if (compact) {
+    // History row: inline, space-efficient
+    if (isTestOnly)
+      return `<span class="htag">tests only</span>${run.source_run_id?`<span class="htag" style="color:var(--blue)">→ #${run.source_run_id}</span>`:''}`;
+    if (hasTests)
+      return `<span class="htag" style="color:var(--dim)">compile→test</span>`+
+        (cDur?`<span class="htag" style="color:var(--dim)">c:${fmt(cDur)}</span>`:'')+
+        (tDur?`<span class="htag" style="color:var(--dim)">t:${fmt(tDur)}</span>`:'');
+    return (modeLabel&&modeLabel!=='full'?`<span class="htag" style="color:var(--dim)">${modeLabel==='compile'?'compile':modeLabel}</span>`:'');
+  } else {
+    // Current build header: full display
+    const now = Date.now();
+    const bStart = run.started ? new Date(run.started).getTime() : null;
+    const bEnd = (cE.length&&tE.length)?Math.max(...cE,...tE):(cE.length?Math.max(...cE):(tE.length?Math.max(...tE):null));
+    const totalSec = bStart ? Math.round(((bEnd&&run.conclusion)?bEnd:now) - bStart)/1000 : null;
+    const totalHtml = totalSec ? `<span style="color:var(--text);font-weight:600">${fmt(totalSec)}</span>` : (run.started?`<span style="color:var(--muted)">${ago(run.started)} ago</span>`:'');
+    const overlap = cE.length&&tS.length&&Math.min(...tS)<Math.max(...cE);
+    if (isTestOnly)
+      return totalHtml+`<span class="badge" style="background:rgba(168,85,247,0.15);color:var(--purple)">tests only</span>`+
+        (tDur?`<span style="color:var(--muted);font-size:10px">tests: ${fmt(tDur)}</span>`:'')+
+        `<span style="color:var(--dim);font-size:10px">source compile: Run #${run.source_run_id}</span>`;
+    if (hasTests)
+      return totalHtml+`<span class="badge" style="background:rgba(59,130,246,0.1);color:var(--muted)">compile→test</span>`+
+        (cDur?`<span style="color:var(--muted);font-size:10px">compile: ${fmt(cDur)}</span>`:'')+
+        (tDur?`<span style="color:var(--muted);font-size:10px">tests: ${fmt(tDur)}${overlap?'<span style="color:var(--dim)"> (overlap)</span>':''}</span>`:'');
+    return totalHtml+(modeLabel&&modeLabel!=='full'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${modeLabel==='compile'?'compile only':modeLabel}</span>`:'');
+  }
+}
+
 function renderHistory(hist){
   const el=document.getElementById('history');
   if(!hist?.length){el.innerHTML='<div class="no-data">No build history</div>';return;}
@@ -1791,7 +1784,7 @@ function renderHistory(hist){
       `<span>Run #${h.run_id||'?'}</span>`+
       `<span style="color:var(--muted)">${h.commit||''}</span>`+
       `<span>${fmt(h.duration_s)}</span>`+
-      ((h.build_mode||h.test_mode)&&(h.build_mode||h.test_mode)!=='full'?`<span class="htag" style="color:var(--dim)">${(h.build_mode||h.test_mode)==='compile'?'compile':(h.build_mode||h.test_mode)}</span>`:'')+
+      buildModeTiming(h, true)+
       `<span class="htag">${(h.total_tests||0).toLocaleString()} tests</span>`+
       `<span class="htag">${h.total_modules||'?'} mod</span>`+
       (h.total_flaky?`<span class="htag warn">${h.total_flaky} flaky</span>`:'')+
