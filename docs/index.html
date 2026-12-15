@@ -1193,28 +1193,36 @@ function renderCurrent(cur,hist){
   const _isTestOnly = cur.source_run_id && (cur.build_mode === 'test' || cur.test_mode === 'run');
   const _hasTestJobs = _tStarts.length > 0;
 
+  // Overall wall-clock time (always shown — anchors the user)
+  const _buildStart = cur.started ? new Date(cur.started).getTime() : null;
+  const _buildEndMs = (_cEndMs && _tEndMs) ? Math.max(_cEndMs, _tEndMs) : (_cEndMs || _tEndMs || null);
+  const _totalSec = _buildStart ? Math.round((((_buildEndMs && cur.conclusion) ? _buildEndMs : _now) - _buildStart) / 1000) : null;
+  const _totalHtml = _totalSec ? `<span style="color:var(--text);font-weight:600">${fmt(_totalSec)}</span>` : `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`;
+
   let _timingHtml = '';
   if (_isTestOnly) {
-    // Mode 3: test-only build
+    // Mode 3: test-only build — show test time + source compile reference
     const _tElapsed = _tStartMs ? Math.round((_tEndMs||_now) - _tStartMs)/1000 : null;
     _timingHtml =
+      _totalHtml+
       `<span class="badge" style="background:rgba(168,85,247,0.15);color:var(--purple)">tests only</span>`+
-      (_tStartMs ? `<span style="color:var(--muted);font-size:10px">${fmt(_tElapsed)}</span>` : '')+
+      (_tElapsed && _tStartMs ? `<span style="color:var(--muted);font-size:10px">tests: ${fmt(_tElapsed)}</span>` : '')+
       `<span style="color:var(--dim);font-size:10px">source compile: <a href="#" style="color:var(--blue)" onclick="event.preventDefault()">Run #${cur.source_run_id}</a></span>`;
   } else if (_hasTestJobs) {
-    // Mode 2: compile + test as separate jobs, possibly overlapping
+    // Mode 2: compile + test as separate jobs — show total + each portion
     const _cDur = (_cStartMs && _cEndMs) ? Math.round((_cEndMs - _cStartMs)/1000) : null;
     const _tDur = (_tStartMs) ? Math.round(((_tEndMs||_now) - _tStartMs)/1000) : null;
     const _overlap = _cEndMs && _tStartMs && _tStartMs < _cEndMs;
     _timingHtml =
+      _totalHtml+
       `<span class="badge" style="background:rgba(59,130,246,0.1);color:var(--muted)">compile→test</span>`+
       (_cDur ? `<span style="color:var(--muted);font-size:10px">compile: ${fmt(_cDur)}</span>` : '')+
       (_tDur ? `<span style="color:var(--muted);font-size:10px">tests: ${fmt(_tDur)}${_overlap?'<span style="color:var(--dim)"> (overlap)</span>':''}</span>` : '');
   } else {
-    // Mode 1: compile only or compile+test in same job
+    // Mode 1: compile only or compile+test in same job — just the total
     const _modeLabel = (cur.build_mode||cur.test_mode);
     _timingHtml =
-      `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`+
+      _totalHtml+
       (_modeLabel && _modeLabel !== 'full' ? `<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${_modeLabel==='compile'?'compile only':_modeLabel}</span>` : '');
   }
 
