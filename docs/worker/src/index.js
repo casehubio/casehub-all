@@ -45,8 +45,12 @@ async function cacheCurrentState(url, current, prefix) {
   prefix = prefix || '';
   const cache = caches.default;
   const cacheKey = new Request(new URL(`/_/${prefix}current`, url.origin).toString());
+  // 25s matches the public /progress endpoint. The original 3600s caused PoPs to
+  // serve a previous build's run_id for up to 1 hour, triggering false stale_run
+  // rejections on new-build phase batches. All batch reads now use fromKV:true
+  // (bypassing this cache), but keeping TTL short is defense-in-depth.
   await cache.put(cacheKey, new Response(JSON.stringify(current), {
-    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' }
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=25' }
   }));
 }
 
@@ -101,7 +105,7 @@ async function cacheHistory(url, historyData, prefix) {
   const cache = caches.default;
   const cacheKey = new Request(new URL(`/_/${prefix}history`, url.origin).toString());
   await cache.put(cacheKey, new Response(JSON.stringify(historyData), {
-    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' }
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' }
   }));
 }
 

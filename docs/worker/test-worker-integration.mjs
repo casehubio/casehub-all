@@ -1072,6 +1072,104 @@ await test('finalize success build: test_status:in_progress resolved to success 
     `This means a fresh GET after finalize would still serve stale purple state.`);
 });
 
+// ── Self-healing: idempotent resend after concurrent write race ───────────────
+//
+// Multiple level jobs finishing simultaneously race on the same KV key.
+// Last writer wins — earlier writes are silently lost.
+// Self-healing: cleanup_deferred resends the batch 15s later.
+// The resend is a merge (fromKV:true), so it fills gaps without overwriting.
+// These tests verify the merge is correct regardless of send order.
+
+console.log('\nSelf-healing: idempotent resend after concurrent write race:');
+
+await test('phase batch resend merges correctly when another batch arrived between sends', async () => {
+  // Simulates: job A sends batch (data stored), job B concurrently overwrites,
+  // then job A self-heals (resends). The resend must restore A's data
+  // without losing B's data.
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  // Initial state: build started
+  const initialState = {
+    run_id: 95001,
+    phases: [
+      { name: 'connectors', status: 'pending', level: 1 },
+      { name: 'ledger',     status: 'pending', level: 1 },
+    ],
+  };
+  kv._store.set(PREFIX + 'current', JSON.stringify(initialState));
+
+  // Job A sends batch (connectors compile success)
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'connectors', status: 'success', duration_s: 70, _written_at: '2026-12-16T04:30:00Z' }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '95001' }), env);
+
+  // Concurrent race: job B read KV BEFORE job A wrote (stale read), then job B
+  // writes its own state — which is the INITIAL state plus ledger data.
+  // This overwrites A's connectors data with the pre-A pending state.
+  const stateBWrote = JSON.parse(JSON.stringify(initialState));  // pre-A snapshot
+  stateBWrote.phases.find(p => p.name === 'ledger').status = 'success';
+  stateBWrote.phases.find(p => p.name === 'ledger').duration_s = 42;
+  stateBWrote.phases.find(p => p.name === 'ledger')._written_at = '2026-12-16T04:30:05Z';
+  kv._store.set(PREFIX + 'current', JSON.stringify(stateBWrote)); // B wins race, A's data lost
+
+  // Verify race happened: connectors is missing
+  const afterRace = JSON.parse(kv._store.get(PREFIX + 'current'));
+  assert(!afterRace.phases.find(p => p.name === 'connectors')?.duration_s,
+    'test setup: race should have caused connectors to lose its data');
+
+  // Self-heal: job A resends its batch 15s later (fromKV:true reads full state)
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'connectors', status: 'success', duration_s: 70, _written_at: '2026-12-16T04:30:00Z' }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '95001' }), env);
+
+  // Both phases must be present
+  const healed = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const connectors = healed.phases.find(p => p.name === 'connectors');
+  const ledger     = healed.phases.find(p => p.name === 'ledger');
+
+  assert(connectors?.duration_s === 70,
+    `Self-heal failed: connectors duration_s=${connectors?.duration_s} (expected 70). ` +
+    `The resend merge did not restore connectors data after the concurrent write race.`);
+  assert(ledger?.duration_s === 42,
+    `Self-heal corrupted: ledger duration_s=${ledger?.duration_s} (expected 42). ` +
+    `The resend must not overwrite other jobs' data.`);
+});
+
+await test('phase batch resend is safe when no race occurred (data already present)', async () => {
+  // Verifies the resend is a no-op when data is already in KV — idempotent.
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 95002,
+    phases: [
+      { name: 'ledger', status: 'success', level: 1, duration_s: 42,
+        test_status: 'success', tests_run: 2446 },
+    ],
+  }));
+
+  // Resend (simulating self-heal when no race happened)
+  await worker.fetch(makeRequest('PUT', '/t/casehub-all/phases',
+    [{ name: 'ledger', status: 'success', duration_s: 42, _written_at: '2026-12-16T04:30:00Z' }],
+    { 'authorization': 'Bearer test-token', 'x-run-id': '95002' }), env);
+
+  const result = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const ledger = result.phases.find(p => p.name === 'ledger');
+
+  // test_status and tests_run must be preserved (not overwritten by resend)
+  assert(ledger?.tests_run === 2446,
+    `Resend corrupted: tests_run=${ledger?.tests_run} (should be 2446). ` +
+    `The compile resend must not overwrite test data already in KV.`);
+  assert(ledger?.test_status === 'success',
+    `Resend corrupted: test_status=${ledger?.test_status}`);
+  assert(ledger?.duration_s === 42, `Resend must preserve compile data too`);
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
