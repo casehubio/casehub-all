@@ -953,6 +953,71 @@ await test('concluded success build: phase with test_status:in_progress shows gr
     throw new Error('ledger (clean test data) must show green.');
 });
 
+// ── 16. Dropped END batch display variants ───────────────────────────────────
+//
+// Dropped batches produce three distinct display patterns:
+//   A) test END batch dropped: test_status resolved to success but no count/duration
+//      → shows "? tests" (count unknown) not "0 tests ✓" (ran and found none)
+//   B) compile batch dropped: has test count but no compile bar
+//      → shows purple bar only, no blue compile bar
+//   C) full data: has both compile + test → shows blue+purple bars + count
+
+console.log('\nDropped END batch display variants:');
+
+await test('phase with test_status:success but no tests_run shows "? tests" (END batch dropped)', async () => {
+  await injectState({
+    current: {
+      run_id: 99990019,
+      repo: 'casehubio/casehub-all', conclusion: 'success',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis019',
+      branch: 'main', run_url: '',
+      phases: [
+        // neocortex type: test START arrived, END dropped — test_status resolved but count unknown
+        { name: 'neocortex', status: 'success', level: 2,
+          test_status: 'success',
+          test_started: new Date(Date.now() - 3200000).toISOString() },
+        // ledger: full data for comparison
+        { name: 'ledger', status: 'success', level: 1, duration_s: 42,
+          _written_at: new Date(Date.now() - 3300000).toISOString(),
+          test_status: 'success', test_duration_s: 323, tests_run: 2446 },
+        // agency type: compile dropped, test END arrived
+        { name: 'agency', status: 'success', level: 4,
+          test_status: 'success', test_duration_s: 122, tests_run: 8218 },
+      ],
+    },
+    history: [],
+  }, 99990019);
+  await sleep(2000);
+  await loadPage(page, 'dropped-end-batch');
+  await sleep(500);
+
+  // neocortex: should show "? tests" — count unknown, not "0 tests"
+  const neocortexQuestion = await page.locator('.phase').filter({ hasText: 'neocortex' }).filter({ hasText: '? tests' }).count();
+  if (neocortexQuestion === 0)
+    throw new Error(
+      'BUG: neocortex (test END batch dropped) should show "? tests" to signal unknown count. ' +
+      'Currently shows nothing — user cannot distinguish "tests ran, count unknown" ' +
+      'from "tests have not run yet". ' +
+      'Fix: when test_status=success but tests_run=null and test_duration_s=null, show "? tests".'
+    );
+
+  // neocortex: must NOT show "0 tests" (which means tests ran and found none — different meaning)
+  const neocortexZero = await page.locator('.phase').filter({ hasText: 'neocortex' }).filter({ hasText: '0 tests' }).count();
+  if (neocortexZero > 0)
+    throw new Error('neocortex must not show "0 tests" — count is unknown, not zero.');
+
+  // ledger: full data — shows test count correctly
+  const ledgerCount = await page.locator('.phase').filter({ hasText: 'ledger' }).filter({ hasText: '2446' }).count();
+  if (ledgerCount === 0)
+    throw new Error('ledger (full data) must show its test count (2446).');
+
+  // agency: compile dropped, test END arrived — shows test count
+  const agencyCount = await page.locator('.phase').filter({ hasText: 'agency' }).filter({ hasText: '8218' }).count();
+  if (agencyCount === 0)
+    throw new Error('agency (compile dropped, test END arrived) must show its test count (8218).');
+});
+
 await cleanup();
 await browser.close();
 server.close();
@@ -968,7 +1033,7 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
                         99990006, 99990007, 99990008, 99990009, 99990010, 99990011, 99990012,
-                        99990013, 99990014, 99990015, 99990016, 99990017, 99990018];
+                        99990013, 99990014, 99990015, 99990016, 99990017, 99990018, 99990019];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }

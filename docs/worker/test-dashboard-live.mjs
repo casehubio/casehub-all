@@ -23,7 +23,7 @@ const TEST_RUN_IDS = new Set([
   99990001,99990002,99990003,99990004,99990005,
   99990006,99990007,99990008,99990009,99990010,
   99990011,99990012,99990013,99990014,99990015,
-  99990016,99990017,99990018,
+  99990016,99990017,99990018,99990019,
 ]);
 const EXPECTED_PHASE_COUNT = 35; // casehub-all topology
 
@@ -458,6 +458,30 @@ await test('concluded build: ghost test-slice phases logged (expected empty)', a
       ghosts.map(p => p.name).join(', '));
   }
   // Never fails — ghost slices are expected; this test always passes.
+});
+
+await warn('phase with test_status:success has no test count or duration (END batch dropped)', async () => {
+  // Phases where the test START batch arrived (setting test_started) but
+  // the END batch was dropped (no tests_run, no test_duration_s, no test_ended).
+  // These show test_status:success (resolved from in_progress) but no test count.
+  // Different from "0 tests ✓" — that means tests ran and found none.
+  // This means the count is simply unknown: the END batch never reached KV.
+  // Root cause: same stale PoP cache false stale_run, or concurrent write race.
+  if (!isConcluded) return;
+  const ghostSlicePattern = /-(tests?-[a-z]|-tests?-\d+)$/;
+  const incompleteTest = phases.filter(p =>
+    p.test_status === 'success' &&
+    p.tests_run == null &&            // no test count
+    p.test_duration_s == null &&      // no test timing
+    !ghostSlicePattern.test(p.name)   // skip ghost slices
+  );
+  assert(incompleteTest.length === 0,
+    `${incompleteTest.length} phase(s) have test_status:success but no test count or duration: ` +
+    `${incompleteTest.map(p=>`${p.name}(L${p.level})`).join(', ')}. ` +
+    `The test START batch arrived (setting test_started) but the END batch was dropped. ` +
+    `Shows as "— | test: success" with no count — user sees 3 lines instead of 4+. ` +
+    `Same root cause as stuck purple: stale PoP cache or concurrent write race. ` +
+    `Trigger a fresh build to restore complete test data.`);
 });
 
 await warn('concluded success build: no phase stuck with test_status:in_progress (purple forever)', async () => {

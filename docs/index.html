@@ -1035,6 +1035,10 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
     } else {
       parts.push(p.tests_run+' tests');
     }
+  } else if(_effectiveTestStatus==='success'&&!p.test_duration_s&&ctx?.conclusion==='success'){
+    // test_status resolved to success but END batch was dropped — count unknown.
+    // Show "? tests" so user knows tests ran but data is incomplete, vs "0 tests" (found none).
+    parts.push(`<span style="color:var(--dim);font-size:8px">? tests</span>`);
   }
   if(p.tests_failed)parts.push(`<span style="color:var(--red)">${p.tests_failed} fail</span>`);
   if(p.tests_flaky)parts.push(`<span style="color:var(--yellow)">${p.tests_flaky} flaky</span>`);
