@@ -23,7 +23,7 @@ const TEST_RUN_IDS = new Set([
   99990001,99990002,99990003,99990004,99990005,
   99990006,99990007,99990008,99990009,99990010,
   99990011,99990012,99990013,99990014,99990015,
-  99990016,99990017,
+  99990016,99990017,99990018,
 ]);
 const EXPECTED_PHASE_COUNT = 35; // casehub-all topology
 
@@ -458,6 +458,22 @@ await test('concluded build: ghost test-slice phases logged (expected empty)', a
       ghosts.map(p => p.name).join(', '));
   }
   // Never fails — ghost slices are expected; this test always passes.
+});
+
+await warn('concluded success build: no phase stuck with test_status:in_progress (purple forever)', async () => {
+  // The test job sends two batches: START sets test_status:in_progress, END sets success.
+  // When the END batch is dropped (concurrent write race, stale_run, etc.), the phase
+  // stays purple on the concluded build. The worker now resolves this at read time and
+  // at finalize time — but older builds in KV may still have the stuck state.
+  if (cur?.conclusion !== 'success') return;
+  const stuck = phases.filter(p => p.test_status === 'in_progress');
+  assert(stuck.length === 0,
+    `${stuck.length} phase(s) have test_status:in_progress on a concluded success build: ` +
+    `${stuck.map(p=>`${p.name}(L${p.level})`).join(', ')}. ` +
+    `These show purple (testing) forever on the dashboard. ` +
+    `Root cause: test END batch dropped — concurrent write race or stale_run. ` +
+    `Fix deployed: worker now resolves test_status:in_progress → success at read time ` +
+    `(GET /progress) and at finalize time. Trigger a fresh build to restore clean data.`);
 });
 
 // ═══════════════════════════════════════════════════════════════════════

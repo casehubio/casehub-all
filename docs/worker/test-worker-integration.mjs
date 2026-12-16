@@ -911,6 +911,167 @@ await test('genuine stale batch (old run_id, KV has new run_id) is still correct
   assert(stored.phases[0].status === 'pending', 'stale batch must not modify KV');
 });
 
+// ── Stuck purple: test_status:in_progress on concluded build ─────────────────
+//
+// Root cause: the test job sends two batches:
+//   1. START: {test_status:'in_progress', test_started:'...'} → stored in KV
+//   2. END:   {test_status:'success', test_ended:'...', tests_run:N} → sometimes dropped
+// When the END batch is dropped (stale_run, concurrent write race, etc.),
+// the phase shows purple forever on the concluded build.
+//
+// Fix: the GET handler resolves test_status:in_progress → success on concluded
+// success builds (same as it resolves pending → success for compile status).
+// The finalize step also resolves it at write time for data integrity.
+
+console.log('\nStuck purple: test_status:in_progress on concluded success build:');
+
+await test('GET /progress: concluded success build resolves test_status:in_progress to success', async () => {
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  // Concluded success build with stuck test_status:in_progress (dropped END batch)
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 90001, conclusion: 'success',
+    started: new Date(Date.now() - 3600000).toISOString(),
+    ended:   new Date().toISOString(),
+    phases: [
+      { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+      // connectors: END batch dropped — test_status stuck at in_progress
+      { name: 'connectors', status: 'success', level: 1, duration_s: 32,
+        test_status: 'in_progress', test_started: new Date(Date.now() - 3200000).toISOString() },
+      // neocortex: same issue
+      { name: 'neocortex', status: 'success', level: 2, duration_s: 44,
+        test_status: 'in_progress', test_started: new Date(Date.now() - 3100000).toISOString() },
+      // ledger: clean — has full test data
+      { name: 'ledger', status: 'success', level: 1, duration_s: 29,
+        test_status: 'success', test_duration_s: 394, tests_run: 2446 },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const phases = data.current?.phases || [];
+
+  const connectors = phases.find(p => p.name === 'connectors');
+  const neocortex  = phases.find(p => p.name === 'neocortex');
+  const ledger     = phases.find(p => p.name === 'ledger');
+
+  assert(connectors?.test_status === 'success',
+    `BUG: connectors shows test_status='${connectors?.test_status}' on concluded success build — ` +
+    `should be resolved to 'success'. ` +
+    `The START batch set test_status:in_progress; the END batch was dropped. ` +
+    `Fix: GET handler must resolve test_status:in_progress → success on concluded:success builds.`);
+
+  assert(neocortex?.test_status === 'success',
+    `BUG: neocortex shows test_status='${neocortex?.test_status}' on concluded success build.`);
+
+  // ledger had clean data — must be unchanged
+  assert(ledger?.test_status === 'success', `ledger test_status must stay success`);
+  assert(ledger?.tests_run === 2446, `ledger tests_run must be preserved`);
+});
+
+await test('GET /progress: concluded success build resolves last-level status:pending to success', async () => {
+  // The lastActive heuristic only resolves phases BEFORE the last active one.
+  // Last-level phases (e.g. L6 scaffold/fsitrading) whose compile batches were
+  // dropped are left pending even on concluded success builds. Fix: on concluded
+  // success, convert ALL pending → success regardless of position.
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 90004, conclusion: 'success',
+    started: new Date(Date.now() - 3600000).toISOString(),
+    ended:   new Date().toISOString(),
+    phases: [
+      { name: 'platform',  status: 'success', level: 0, duration_s: 211 },
+      { name: 'ledger',    status: 'success', level: 1, duration_s: 29 },
+      // Last-level phases: compile batch dropped → stuck pending
+      { name: 'scaffold',  status: 'pending', level: 6 },
+      { name: 'fsitrading', status: 'pending', level: 6 },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const scaffold   = (data.current?.phases || []).find(p => p.name === 'scaffold');
+  const fsitrading = (data.current?.phases || []).find(p => p.name === 'fsitrading');
+
+  assert(scaffold?.status === 'success',
+    `BUG: scaffold (last-level) shows status='${scaffold?.status}' on concluded success build. ` +
+    `The lastActive heuristic only resolves phases before lastActive — last-level pending phases ` +
+    `are skipped. Fix: concluded success builds must convert ALL pending → success.`);
+  assert(fsitrading?.status === 'success',
+    `BUG: fsitrading shows status='${fsitrading?.status}' on concluded success build.`);
+});
+
+await test('GET /progress: active build correctly keeps test_status:in_progress (legitimate purple)', async () => {
+  // During an active build, test_status:in_progress is correct — the test
+  // job is currently running. Must NOT be resolved until the build concludes.
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 90002, conclusion: null,  // ← active build
+    started: new Date(Date.now() - 1800000).toISOString(),
+    phases: [
+      { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+      { name: 'connectors', status: 'success', level: 1, duration_s: 32,
+        test_status: 'in_progress', test_started: new Date(Date.now() - 300000).toISOString() },
+    ],
+  }));
+
+  const req = makeRequest('GET', '/t/casehub-all/progress');
+  const resp = await worker.fetch(req, makeEnv(kv));
+  const data = await resp.json();
+  const connectors = (data.current?.phases || []).find(p => p.name === 'connectors');
+
+  assert(connectors?.test_status === 'in_progress',
+    `Active build: connectors should keep test_status:in_progress (tests running). ` +
+    `Got: ${connectors?.test_status}`);
+});
+
+await test('finalize success build: test_status:in_progress resolved to success in KV', async () => {
+  // When finalize concludes a build as success, any stuck test_status:in_progress
+  // should be resolved to success in KV — not just in the read path.
+  const { worker } = await loadWorker();
+  const kv = makeKV();
+  const env = makeEnv(kv);
+  const PREFIX = 'org:default:topology:casehub-all:';
+
+  kv._store.set(PREFIX + 'current', JSON.stringify({
+    run_id: 90003,
+    phases: [
+      { name: 'connectors', status: 'success', level: 1, duration_s: 32,
+        test_status: 'in_progress', test_started: new Date(Date.now() - 3600000).toISOString() },
+      { name: 'ledger', status: 'success', level: 1, duration_s: 29,
+        test_status: 'success', tests_run: 2446 },
+    ],
+  }));
+
+  const req = makeRequest('PUT', '/t/casehub-all/progress',
+    { current: null, history: [], _heal_degradation: [] }, {
+    'authorization': 'Bearer test-token',
+    'x-conclusion': 'success',
+  });
+  await worker.fetch(req, env);
+
+  const stored = JSON.parse(kv._store.get(PREFIX + 'current'));
+  const connectors = stored?.phases?.find(p => p.name === 'connectors');
+
+  assert(connectors?.test_status === 'success',
+    `BUG: finalize did not resolve connectors test_status:in_progress → success in KV. ` +
+    `Got: ${connectors?.test_status}. ` +
+    `This means a fresh GET after finalize would still serve stale purple state.`);
+});
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

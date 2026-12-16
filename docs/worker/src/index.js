@@ -274,6 +274,18 @@ export default {
           let lastActive = -1;
           for (let i = 0; i < current.phases.length; i++) { const s = current.phases[i].status; if (s === 'success' || s === 'failure' || s === 'in_progress' || s === 'testing') lastActive = i; }
           if (lastActive > 0) for (let i = 0; i < lastActive; i++) { if (current.phases[i].status === 'pending') current.phases[i].status = 'success'; }
+          // Resolve stuck states on concluded success builds.
+          // A success build means ALL phases completed. Pending or in_progress states
+          // are data artifacts: dropped batches, concurrent write races, stale PoP cache.
+          // The lastActive heuristic above only fixes phases before the last active one;
+          // this catches phases at the end of the array (e.g. last-level repos) and
+          // stuck test_status:in_progress from dropped END batches.
+          if (current.conclusion === 'success') {
+            for (const p of current.phases) {
+              if (p.status === 'pending') p.status = 'success';
+              if (p.test_status === 'in_progress') p.test_status = 'success';
+            }
+          }
           inferInProgress(current);
         }
         function resolveStalePhases(phases) {
@@ -437,6 +449,15 @@ export default {
             if (existing.events.length > 200) existing.events = existing.events.slice(-200);
             existing.conclusion = conclusion;
             existing.ended = new Date().toISOString().replace(/\.\d{3}/, '');
+            // Resolve all stuck states at finalize time (write-time cleanup).
+            // Pending phases and in_progress test_status are data artifacts:
+            // dropped batches or concurrent write races. Success build means done.
+            if (conclusion === 'success' && existing.phases) {
+              for (const p of existing.phases) {
+                if (p.status === 'pending') p.status = 'success';
+                if (p.test_status === 'in_progress') p.test_status = 'success';
+              }
+            }
             trackMetric(existing, 'kv_writes');
             await env.KV.put(prefix + 'current', JSON.stringify(existing));
           }

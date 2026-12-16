@@ -898,6 +898,61 @@ await test('phase with test data but no compile data shows purple bar only (no b
     );
 });
 
+// ── 15. Stuck purple: test_status:in_progress on concluded build ─────────────
+//
+// The test job sends two batches: START (in_progress) and END (success).
+// When END is dropped, concluded builds show phases as purple forever.
+// Fix: browser resolves test_status:in_progress → success on concluded builds.
+// Worker also resolves at read time so the data returned is already fixed.
+
+console.log('\nStuck purple (test_status:in_progress on concluded build):');
+
+await test('concluded success build: phase with test_status:in_progress shows green, not purple', async () => {
+  await injectState({
+    current: {
+      run_id: 99990018,
+      repo: 'casehubio/casehub-all', conclusion: 'success',
+      started: new Date(Date.now() - 3600000).toISOString(),
+      ended: new Date().toISOString(), commit: 'vis018',
+      branch: 'main', run_url: '',
+      phases: [
+        { name: 'platform', status: 'success', level: 0, duration_s: 211 },
+        // connectors: stuck purple — END batch was dropped
+        { name: 'connectors', status: 'success', level: 1, duration_s: 32,
+          test_status: 'in_progress',
+          test_started: new Date(Date.now() - 3200000).toISOString() },
+        // ledger: clean
+        { name: 'ledger', status: 'success', level: 1, duration_s: 29,
+          test_status: 'success', test_duration_s: 394, tests_run: 2446 },
+      ],
+    },
+    history: [],
+  }, 99990018);
+  await sleep(2000);
+  await loadPage(page, 'stuck-purple');
+  await sleep(500);
+
+  // connectors must NOT be purple (.phase.testing) — build is concluded
+  const connectorsPurple = await page.locator('.phase.testing').filter({ hasText: 'connectors' }).count();
+  if (connectorsPurple > 0)
+    throw new Error(
+      'BUG: connectors shows as purple (.phase.testing) on a concluded success build. ' +
+      'test_status:in_progress was left by a dropped END batch. ' +
+      'The browser must resolve this to success on concluded builds. ' +
+      'Fix: check ctx?.conclusion before applying test_status:in_progress → testing display.'
+    );
+
+  // connectors must be green (.phase.success)
+  const connectorsGreen = await page.locator('.phase.success').filter({ hasText: 'connectors' }).count();
+  if (connectorsGreen === 0)
+    throw new Error('connectors should show as .phase.success (green) on concluded success build.');
+
+  // ledger (clean data) must also be green and unaffected
+  const ledgerGreen = await page.locator('.phase.success').filter({ hasText: 'ledger' }).count();
+  if (ledgerGreen === 0)
+    throw new Error('ledger (clean test data) must show green.');
+});
+
 await cleanup();
 await browser.close();
 server.close();
@@ -913,7 +968,7 @@ await test('production casehub-all KV has no test run_ids after suite', async ()
   const prodRunId = data.current?.run_id;
   const TEST_RUN_IDS = [99990001, 99990002, 99990003, 99990004, 99990005,
                         99990006, 99990007, 99990008, 99990009, 99990010, 99990011, 99990012,
-                        99990013, 99990014, 99990015, 99990016, 99990017];
+                        99990013, 99990014, 99990015, 99990016, 99990017, 99990018];
   if (TEST_RUN_IDS.includes(prodRunId)) {
     throw new Error(`Production contaminated: casehub-all current run_id=${prodRunId}`);
   }

@@ -995,7 +995,10 @@ function phaseBox(p,clickFn,run,isLeftmost=false){
   }
   const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
-  if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':p.test_status==='in_progress'?'testing':'failure';
+  // On concluded builds, test_status:in_progress is a stuck state (END batch dropped).
+  // Treat as success — the build concluded, so all tests are done regardless.
+  const _effectiveTestStatus = (p.test_status === 'in_progress' && ctx?.conclusion) ? 'success' : p.test_status;
+  if(_effectiveTestStatus&&displayStatus==='success')displayStatus=_effectiveTestStatus==='success'?'success':_effectiveTestStatus==='in_progress'?'testing':'failure';
   // Timing panel — proportional volume bar on right, horizontal text, compile (blue) + test (purple)
   let timingPanel='';
   const cs=p.duration_s,ts=p.test_duration_s;
