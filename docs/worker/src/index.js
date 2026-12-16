@@ -151,9 +151,8 @@ function mergePhase(current, phase) {
     if (phase.slowest_modules) match.slowest_modules = phase.slowest_modules;
     if (phase.all_module_times) match.all_module_times = phase.all_module_times;
     const compileOk = match.status === 'success';
-    const testOk = match.test_status === 'success';
     if (!compileOk) { /* keep compile status */ }
-    else if (!testOk) match.status = 'failure';
+    else if (match.test_status === 'failure') match.status = 'failure';
   } else {
     Object.assign(match, { ...phase, name: match.name });
   }
