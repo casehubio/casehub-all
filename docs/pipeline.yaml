@@ -47,15 +47,13 @@ levels:
     timeout: 35
     stacks:
       - [ledger, eidos]
-      - [connectors]
       - [worker, pages]
 
   - id: L2
     resume: true
     timeout: 25
     stacks:
-      - [neocortex]
-      - [qhorus]
+      - [qhorus, connectors, neocortex]
       - repos: [work]
         test_slices: 2
 
