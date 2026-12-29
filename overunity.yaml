@@ -14,7 +14,7 @@ build:
     - mvn com.diffplug.spotless:spotless-maven-plugin:3.4.0:apply -f engine/pom.xml --batch-mode -ntp -q
     - mvn dependency:copy -Dartifact=io.casehub:casehub-pages-npm:0.4-SNAPSHOT -DoutputDirectory=/tmp/warm-npm -f parent/pom.xml --batch-mode -ntp -q
     - mvn dependency:copy -Dartifact=io.casehub:casehub-mosaic-npm:0.4-SNAPSHOT -DoutputDirectory=/tmp/warm-npm -f parent/pom.xml --batch-mode -ntp -q
-  flags: -DskipTests -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true -Dcasehub-packages.phase=none
+  flags: -Dmaven.test.skip=true -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true -Dcasehub-packages.phase=none
   test-flags: -DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true
   test-timing: per-level
 
