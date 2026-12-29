@@ -7,6 +7,9 @@ build:
   base-modules:
     - parent
     - platform
+    - ledger
+    - eidos
+    - qhorus
   artifact-group: io/casehub
   extra-cache-path: ~/.casehub
   extra-cache-key: native-sherpa

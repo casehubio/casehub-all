@@ -40,22 +40,22 @@
 levels:
   - id: L0
     stacks:
-      - [platform]
+      - [platform, ledger, eidos, qhorus]
 
   - id: L1
     resume: true
     timeout: 35
     stacks:
-      - [ledger, eidos]
+      - [connectors]
       - [worker, pages]
+      - repos: [work]
+        test_slices: 2
 
   - id: L2
     resume: true
     timeout: 25
     stacks:
-      - [qhorus, connectors, neocortex]
-      - repos: [work]
-        test_slices: 2
+      - [neocortex]
 
   - id: L3
     resume: true
