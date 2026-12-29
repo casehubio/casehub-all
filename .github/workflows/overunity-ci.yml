@@ -11,6 +11,10 @@ on:
           - test
           - full
         default: compile
+      topology:
+        description: "Named topology from overunity.yaml (blank = default reactor)"
+        type: string
+        default: ''
       source_run_id:
         description: "Run ID to download artifacts from (test mode)"
         type: string
@@ -60,6 +64,7 @@ jobs:
     with:
       config_path: overunity.yaml
       build_mode: ${{ inputs.build_mode }}
+      topology: ${{ inputs.topology }}
       source_run_id: ${{ inputs.source_run_id }}
       resume_from: ${{ inputs.resume_from }}
       resume_repos: ${{ inputs.resume_repos }}
