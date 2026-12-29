@@ -1,0 +1,5 @@
+# Snapshot topology — parent BOM only, for individual repo CI.
+# Dispatched: gh workflow run overunity-ci.yml -f topology=snapshot
+# Builds parent from HEAD, uploads project-snapshot artifact.
+# Individual repos download this for BOM resolution.
+levels: []

@@ -23,6 +23,11 @@ build:
 
 pipeline: docs/pipeline.yaml
 
+topologies:
+  snapshot:
+    pipeline: docs/snapshot.yaml
+    base-modules: [parent]
+
 dashboard:
   backend: cloudflare
   url: https://casehub-ci-dashboard.casehub.workers.dev
