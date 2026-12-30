@@ -26,7 +26,7 @@ pipeline: docs/pipeline.yaml
 topologies:
   snapshot:
     pipeline: docs/snapshot.yaml
-    base-modules: [parent]
+    base-modules: [parent, platform]
 
 dashboard:
   backend: cloudflare
