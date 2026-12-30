@@ -1,0 +1,50 @@
+levels:
+  - id: L0
+    stacks:
+      - [parent]
+  - id: L1
+    resume: true
+    stacks:
+      - [connectors]
+      - [casehub-desiredstate]
+      - [eidos]
+      - [ledger]
+      - [neocortex]
+      - [casehub-pages]
+      - [platform]
+      - [qhorus]
+      - [casehub-ras]
+  - id: L2
+    resume: true
+    stacks:
+      - [chat-app]
+      - [work]
+      - [casehub-worker]
+  - id: L3
+    resume: true
+    stacks:
+      - [engine]
+  - id: L4
+    resume: true
+    stacks:
+      - [agency]
+      - [casehub-langchain4j]
+      - [claudony]
+      - [iot]
+      - [life]
+      - [openclaw]
+      - [soc]
+      - [workers]
+  - id: L5
+    resume: true
+    stacks:
+      - [aml]
+      - [clinical]
+      - [devtown]
+      - [casehub-ops]
+      - [quarkmind]
+  - id: L6
+    resume: true
+    stacks:
+      - [fsitrading]
+      - [scaffold]

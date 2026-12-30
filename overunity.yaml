@@ -27,6 +27,8 @@ topologies:
   snapshot:
     pipeline: docs/snapshot.yaml
     base-modules: [parent, platform]
+  adhoc:
+    pipeline: docs/adhoc-topology.yaml
 
 dashboard:
   backend: cloudflare
